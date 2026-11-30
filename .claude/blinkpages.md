@@ -71,9 +71,10 @@ The essentials:
 - **Follow the site's design system: it is the default for every change.** It is written down twice:
   - **`DESIGN.md`** at the repo root: the brand's rules (its colors and what each is for, the type hierarchy,
     layout, shapes, components, and its Do's and Don'ts). Read it before any visual change and honor it.
-  - **The code it describes**: `src/styles/tokens.css` (every color, size and spacing value),
-    `src/components/` (the building blocks), and the internal **`/design-system/`** page
-    (`src/pages/design-system.astro`; `/style-library/` on older sites), which shows all of it.
+  - **The code it describes**: `src/styles/tokens.css` (every color, size and spacing value) and
+    `src/components/` (the building blocks, with their stories in `src/components/design-system/stories.ts`).
+    The site console's **Design system** section shows all of it, redrawn from this code at every publish
+    (`/design-system/` on the site opens it).
 
   For any new page, section or treatment: **reuse** a building block that fits. If one *almost* fits, offer to
   **extend** it rather than copy it, in the owner's words, and ask first: *"Your testimonial block can't show a

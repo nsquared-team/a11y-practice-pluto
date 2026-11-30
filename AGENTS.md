@@ -47,16 +47,18 @@ waiting?”** — that is a specific thing with its own steps: see **Working the
   footer everywhere…").
 - **Follow the site's design system: it is the default for every change.** Read `DESIGN.md` (the brand's
   colors and their uses, type, layout, shapes, components, Do's and Don'ts) before any visual change, and honor
-  it. Its code: `src/styles/tokens.css` (every value), `src/components/` (shared at the root, page-specific
-  under `src/components/<page>/`) and the internal `/design-system/` page (`/style-library/` on older sites).
+  it. Its code: `src/styles/tokens.css` (every value) and `src/components/` (shared at the root, page-specific
+  under `src/components/<page>/`); the site console's **Design system** section shows all of it, redrawn from
+  that code at every publish (`/design-system/` on the site opens it).
   For a new section or page: look there first (*grep first, write second*); reuse a block that fits; if one
   almost fits, ask the owner before **extending** it with a typed variant prop that leaves its other uses
   unchanged (*"Your testimonial block can't show a photo yet. I can add that as an option. Shall I?"*); never
   copy it, restyle it globally or make a one-off variant; new components start under `src/components/<page>/`;
-  values come from `tokens.css`, never hardcoded; a new or extended shared component gets a story on the
-  design-system page. Asked for something off-brand: do it, say so in one plain sentence, and offer to add it to
-  their design system. Change a value in `tokens.css` and `DESIGN.md` together. Keep technical words
-  (component, prop, variant, token, CSS) out of what you tell the owner unless they ask.
+  values come from `tokens.css`, never hardcoded; a new or extended shared component gets a story in
+  `src/components/design-system/stories.ts`. Asked for something off-brand: do it, say so in one plain
+  sentence, and offer to add it to their design system. Change a value in `tokens.css` and `DESIGN.md` together. Keep technical words
+  (component, prop, variant, token, CSS) out of what you tell the owner unless they ask. Full approach:
+  `.claude/blinkpages-editing.md` → **Build with the site's design system**.
 - **Forms are BlinkForms by default** (`src/forms/<slug>.json` + markup; never a hand-written route). Use a
   vendor's form only when the owner names or pastes one; asked to restyle it, offer a native rebuild that still
   feeds their CRM. Read `.claude/blinkpages-forms.md` first.

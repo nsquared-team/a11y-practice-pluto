@@ -107,8 +107,7 @@ its steps 2–4 and 6, unchanged.
    picture, including in the media bucket where `ls` cannot see it.
 5. **Draft the body (when the prompt carries a brief).** Write it in the site's voice: read `reference/`
    (voice-and-tone, about-the-company, customers-and-personas), the site's design spec (`DESIGN.md` at the repo
-   root) and its design-system page (`src/pages/design-system.astro`; `style-library.astro` on older sites; some
-   keep a `brand.astro`), and match the
+   root; its Overview says what the brand is like; some sites also keep a `brand.astro` page), and match the
    length, heading rhythm and tone of the best sibling entries. Brief **and** import → convert first, then apply
    the brief to the converted text (restructure, tighten, add what's asked) rather than writing from scratch.
    A fact you don't have is never invented: if the entry reads complete without it, leave `<!-- TODO: … -->`

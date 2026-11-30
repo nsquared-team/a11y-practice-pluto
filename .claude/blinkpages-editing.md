@@ -80,11 +80,16 @@ assume it:
 - `src/styles/global.css` holds the reset, the heading scale and the shared classes built on those tokens.
 - `src/components/` holds the shared building blocks at its root and page-specific ones under
   `src/components/<page>/`.
-- The **design-system page**, `/design-system/` (`src/pages/design-system.astro`; on older sites
-  `/style-library/` and `src/pages/style-library.astro`), is internal, behind the editor login. It is the
-  brand book plus a component explorer showing every building block and its options (the stories are in
-  `src/components/design-system/stories.ts`). It is generated from DESIGN.md and the code, and shows a red
-  alert when DESIGN.md and `tokens.css` disagree.
+- The **Design system** section of the site console is where the system is seen, by the owner and by you.
+  **Brand** is the brand book: the palette and the color pairs in use, the type in the site's own fonts,
+  layout, depth and shape, and the Do's and Don'ts, with DESIGN.md's written guidance folded under each
+  chapter's title. **Components** is the explorer of every building block and its options, built from the
+  stories in `src/components/design-system/stories.ts`. Both are redrawn from the code at every publish: to
+  change what they show, change DESIGN.md, `tokens.css` or the stories. The site's own `/design-system/`
+  (`/style-library/` on older sites) opens that section for anyone who can open the console, so a note
+  that points there still holds. `src/pages/design-system.astro` (`style-library.astro` on older sites) is no
+  longer a page anyone reads, but it still feeds the console: keep it building, and keep its `sl:` specimen
+  markers in place.
 
 An older site may have only some of these; use what is there.
 
@@ -92,8 +97,8 @@ The point of the system is that it **compounds**: every page composed from exist
 cheaper and keeps the site looking like one site rather than a stack of one-offs. So when a request needs a
 new section, page, or visual treatment, work down this ladder and stop at the first rung that fits:
 
-1. **Look before you build.** Read DESIGN.md (its Do's and Don'ts above all) and `tokens.css`, open the
-   design-system page, and grep `src/components/` for something that already does the job. *Grep first,
+1. **Look before you build.** Read DESIGN.md (its Do's and Don'ts above all) and `tokens.css`, look at the
+   console's Design system (or the stories it draws), and grep `src/components/` for something that already does the job. *Grep first,
    write second.*
 2. **Reuse a fitting building block as-is.** Compose the page from what exists: new content, not new markup.
 3. **Almost fits? Extend it, don't fork it, and ask the owner first.** An extension is a new option on a
@@ -111,8 +116,9 @@ new section, page, or visual treatment, work down this ladder and stop at the fi
    primitives, not from hardcoded values, and tell the owner briefly that this page has a new kind of section.
 5. **Values come from tokens.** No raw `#1e3a5f` or `font-size: 26px` in a page or component: use the
    variable. If the value genuinely does not exist yet, add it to `tokens.css` **and** `DESIGN.md` first.
-6. **Show what you added.** A new or extended shared component gets a story in the design-system page's
-   explorer (`stories.ts`), when the site has one, so the system stays honest.
+6. **Show what you added.** A new or extended shared component gets a story in
+   `src/components/design-system/stories.ts`, when the site has one, so it shows in the console's Components
+   explorer and the system stays honest.
 
 **Honor the design rules by default.** Carry out every request in the site's own colors, type, spacing and
 building blocks. When the owner asks for something outside them (a new color, another font, a drop shadow
@@ -126,7 +132,8 @@ then give it plainly.
 
 **Keep DESIGN.md and `tokens.css` in step.** A value changed in one changes in the other in the same commit,
 and so does what DESIGN.md says it is for. A draft that leaves them disagreeing is not done: the
-design-system page shows the disagreement as a red alert.
+console's Design system marks every value they disagree on as out of step, under an alert at the top of the
+brand book.
 
 The test at the end: could the *next* section like this one be built from what now exists, with no new CSS?
 If yes, the design system grew. If you wrote a one-off, it didn't.
@@ -367,8 +374,7 @@ the tables, the reference material), not the interactivity; if the artifact is a
 stop and ask what the owner wants the page to say (working the tenant queue: strand the job on that question).
 
 **Drafting from a brief** (no document, or a brief on top of an import): write in the site's voice — read the
-`reference/` folder and the site's style library or brand page if it has one (usually
-`src/pages/style-library.astro`) — at the length and structure of the best sibling entries. Facts you don't have are questions, not inventions: leave a `<!-- TODO: … -->` and say
+`reference/` folder and the site's `DESIGN.md` (its Overview says what the brand is like) — at the length and structure of the best sibling entries. Facts you don't have are questions, not inventions: leave a `<!-- TODO: … -->` and say
 so in the hand-off.
 
 **Finish** with a build (`npm run build`, or `npx astro check`) — a schema error means the frontmatter is wrong,
