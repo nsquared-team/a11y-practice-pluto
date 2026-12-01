@@ -196,6 +196,39 @@ export function classifyProbe(status, headers) {
   return "error";
 }
 
+// How your local head relates to GitHub's head of the same branch, asked over REST compare
+// (base = GitHub's, head = yours). The common case is NOT a problem: right after a push, BlinkPages merges
+// the live site into the draft (blinkpages[bot] "Merge branch 'main' into draft-…"), so GitHub's head
+// moves past yours while containing it. A bare "GitHub has a different version" there sent an agent off
+// to check whether its change had landed (canary, 2026-12-01).
+//   "included"  GitHub's head contains your commit ("behind"/"identical")
+//   "unpushed"  GitHub's branch lacks it: never pushed (compare 404s on an unknown sha) or only elsewhere ("ahead")
+//   "diverged"  both sides have commits the other lacks
+//   "unknown"   the compare call failed for another reason
+function relateLocal(gh, nwo, remoteSha, localSha) {
+  try {
+    const st = gh(["api", `repos/${nwo}/compare/${remoteSha}...${localSha}`, "--jq", ".status"]).trim();
+    if (st === "behind" || st === "identical") return "included";
+    if (st === "diverged") return "diverged";
+    return "unpushed";
+  } catch (e) {
+    return /HTTP 404|not found|no commit found/i.test(String((e && e.message) || e)) ? "unpushed" : "unknown";
+  }
+}
+
+// The one line to log for that relation — or null when there is nothing worth saying. Pure.
+export function localNote(relation, { branch, sha, localSha }) {
+  const mine = short(localSha), theirs = short(sha);
+  if (relation === "included") {
+    return `note: GitHub's ${branch} (${theirs}) already contains your commit ${mine}, with newer commits on top — ` +
+      "usually BlinkPages bringing the draft up to date with the live site right after a push. Your change is in " +
+      "this build: nothing to push or check.";
+  }
+  if (relation === "unpushed") return `note: your local ${branch} (${mine}) has commits GitHub doesn't — push first if they should be in the preview`;
+  if (relation === "diverged") return `note: your local ${branch} (${mine}) and GitHub's (${theirs}) have diverged — pull, then push, if your latest commit should be in the preview`;
+  return `note: your local ${branch} is at ${mine} and GitHub's at ${theirs} — if you haven't pushed your latest commit, push it first`;
+}
+
 // Wait until `branch`'s preview is built and answering; resolve { url, branch, sha, pr, deployment, probe }.
 // Throws an Error carrying `exitCode` (EXIT.*) otherwise. Every side effect is injectable for the tests.
 export async function waitForPreview({
@@ -247,12 +280,13 @@ export async function waitForPreview({
     try {
       const head = gh(["api", `repos/${nwo}/git/ref/heads/${ref}`, "--jq", ".object.sha"]).trim();
       if (head && head !== sha) {
-        if (sha) log(`a newer commit (${short(head)}) landed on ${branch} — waiting for that build instead`);
+        if (sha) log(`a newer commit (${short(head)}) landed on ${branch} — usually BlinkPages bringing the draft up to date with the live site; waiting for that build instead`);
         sha = head;
         depId = null;
       }
       if (localSha && !warnedLocal && localSha !== sha) {
-        log(`note: your local ${branch} is at ${short(localSha)} but GitHub has ${short(sha)} — push first if your latest commit should be in the preview`);
+        const note = localNote(relateLocal(gh, nwo, sha, localSha), { branch, sha, localSha });
+        if (note) log(note);
         warnedLocal = true;
       }
       const dep = newestDeployment(ghJson(gh, ["api", `repos/${nwo}/deployments?sha=${sha}&environment=preview&per_page=20`]));
