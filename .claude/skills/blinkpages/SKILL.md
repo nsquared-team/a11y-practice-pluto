@@ -45,7 +45,7 @@ Nobody watches a drain, so **never stop it to ask.** For each job:
 - **Clear** → do it.
 - **Unclear, but a reasonable, easily reversed reading exists** → take it and finish the job. Record the
   assumption where the owner will see it at review: the commit message body, a PR comment
-  (`gh pr comment <branch>`) when there is a PR and `gh`, and the recap.
+  (`gh api repos/<owner>/<repo>/issues/<n>/comments -f body="…"`) when there is a PR and `gh`, and the recap.
 - **Can't proceed safely**: it needs something only the owner has (an image in neither the repo nor the media
   library, a required value), or the readings lead to materially different results → **strand it** (below).
 
@@ -109,8 +109,10 @@ a BlinkPages setting) is `failed`, saying what to do instead.
    PR): each job done, done on an assumption (say which), stranded (the question, and where it waits) or
    failed. Hand over a preview link only after `node .blinkpages/wait-deploy.mjs <branch>` prints it (run it
    per pushed draft now). Exit **1** = the build failed: fix, push, re-run; no link. **2** = still building:
-   say it is on its way, re-run before linking. **3** = can't check (no `gh`, no PR, or the live branch,
-   where the job is simply live). Never publish.
+   say it is on its way, re-run before linking. **3** = couldn't ask GitHub (no `gh`, not signed in, the API
+   refused), or the live branch, where the job is simply live: never open a PR because of it; use the header
+   check it prints (302 = up; never read the page, it's behind the login). **4** = no open PR on that branch:
+   open one, re-run. Never publish.
 
 ## Strand a job
 
@@ -130,8 +132,10 @@ a BlinkPages setting) is `failed`, saying what to do instead.
    ```
 
 4. Commit (`blinkpages-ai: <what was done> — needs decisions`) and push. A draft from step 1 gets a regular
-   PR: `gh pr create --base <live> --head draft-<slug>/v1 --title "<short human title>" --body "<one line>"`,
-   never `--draft`. With `gh`, also post a PR comment summarising the questions and pointing at the file.
+   PR: `gh api repos/<owner>/<repo>/pulls -f base=<live> -f head=draft-<slug>/v1 -f title="<short human title>" -f body="<one line>"`,
+   never `draft=true` (`<owner>/<repo>`: the `github` block of `.migrate-to-astro/tenant.*.json`; `gh pr …` is
+   refused in Claude Code's cloud sessions). With `gh`, also post a PR comment summarising the questions and
+   pointing at the file.
 5. Report it `failed` (a stand-in until the editor has a status for this). The owner reads the text on the
    card; without `gh` (so no PR), name the pushed branch instead of the draft:
    `--error "Needs your decision (2): <first question, short>. It's waiting in the draft '<PR title>' — open that draft in Claude Code or Codex and say 'answer the open questions'."`

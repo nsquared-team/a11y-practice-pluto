@@ -46,13 +46,14 @@ file wins — everything about voice, content, and the site itself is the owner'
 The essentials:
 
 - **Draft by default.** A *draft* is our word for a `draft-<slug>/v1` branch + an ordinary **open** PR off the
-  live branch — a friendly name, **never** a literal GitHub draft-status PR, which can't be merged (no `--draft`,
+  live branch — a friendly name, **never** a literal GitHub draft-status PR, which can't be merged (no `draft=true`,
   ever). A *variation/option* is a sibling draft in the same `draft-<slug>/…` group (its own PR **off `main`**),
   never a sub-PR off another draft. If the owner names an existing draft or option, work on that branch;
   everything else is about the live site and is delivered as a **new draft** — even small fixes. Commit straight
   to the live branch only after the owner explicitly confirms (recommend the draft). The open PR is what creates
   the preview and the editor's drafts-list entry — a branch alone is invisible. Recipe: the methodology's
-  **Draft by default** + **The draft loop** sections.
+  **Draft by default** + **The draft loop** sections. Its GitHub steps use `gh api`, never `gh pr …` (Claude
+  Code's cloud sessions refuse `gh pr`): **GitHub from the command line**.
 - **Always end with the preview link — once it's live.** A draft isn't delivered until the owner has its preview
   URL, and you only send it after `node .blinkpages/wait-deploy.mjs <branch>` has printed it: that waits for the
   build of your push and checks the address answers (a link opened before the build lands shows a bare
@@ -60,7 +61,9 @@ The essentials:
   `gh`, no network), the address is only where the preview *will* be — `https://<alias>--<tenantId>.blinkpages.dev`,
   `<alias>` = the branch lowercased with every non-alphanumeric run collapsed to `-` (so `draft-holiday/v2` →
   `draft-holiday-v2`; slugs over 37 characters get a hash instead — trust the PR comment; `tenantId`:
-  `.migrate-to-astro/tenant.*.json`) — and you say so. Previews ask for the site login the first time — say so.
+  `.migrate-to-astro/tenant.*.json`) — and you say so. If it runs but **couldn't ask GitHub** (exit 3), that is
+  not "no pull request": don't open another one; use the header check it prints (a 302 to the site login = up;
+  never fetch the page for your change, it's behind the login). Previews ask for the site login the first time — say so.
 - **Speak the owner's language, and map it exactly.** "Draft", "preview", "publish", "another version",
   "compare", "undo", "remove this draft", "what drafts do I have?", "mark this post as a draft" each mean one
   specific thing — the methodology's **What the owner means** table is the mapping. Never answer in
@@ -86,7 +89,7 @@ The essentials:
   token, CSS) out of what you tell the owner unless they ask. (Full approach: the methodology's **Build with
   the site's design system** section.)
 - **Variations.** **"N variations" means N options total** — build them as **flat siblings** in one
-  `draft-<slug>/…` group: `draft-<slug>/v1`, `/v2`, … each a PR **`--base main`** (never a sub-PR off another
+  `draft-<slug>/…` group: `draft-<slug>/v1`, `/v2`, … each a PR **`base=main`** (never a sub-PR off another
   draft), so "three variations of the home page" → **three options** `…/v1 …/v2 …/v3`. The shared `/vN` folder is
   what groups them; publishing any one goes live and discards the rest. **Never** commit competing options onto
   the live branch; give each a short, human-readable PR title — it labels that option's column in compare.

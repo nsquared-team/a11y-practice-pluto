@@ -155,7 +155,7 @@ can be added later. When the owner says "draft" or "variation", they mean one of
 
 > **"Draft" is a friendly name, never a literal GitHub draft PR.** GitHub draft-status PRs are unmergeable
 > (every merge attempt 405s, however long you wait), so a literal draft silently breaks Publish. So:
-> **`gh pr create` must never pass `--draft`**, and any PR opened via the API sets `draft: false`. The editor
+> **never open one with `draft=true`** — the `gh api …/pulls` command below opens a regular PR. The editor
 > is defensive too — if it ever meets a GitHub-draft PR on publish, it marks it *ready for review* and then
 > merges, in one action — but the rule is that we never create one in the first place.
 
@@ -167,13 +167,13 @@ point at the button when that is the better answer:
 | The owner says… | It means — and what you do |
 |---|---|
 | "draft", "save this as a draft" | A `draft-<slug>/v1` branch + **open** PR off the live branch ("Drafts" → "+ Create Draft" in the editor). If your work already touched the live branch, move it onto a draft branch first (`git stash` → `git checkout -b draft-<slug>/v1 origin/main` → `git stash pop`) — never commit it to live. |
-| "preview", "show me", "let me see it" | The draft's preview link — the one `node .blinkpages/wait-deploy.mjs <branch>` prints once it is live (it reads the PR's sticky "🔍 Open Preview" comment). For an *existing* draft, find its branch (`gh pr list --state open`, `draft-*` heads, match the title) and run it on that. A "preview of the live site" is the live site itself. |
-| "publish", "take it live", "go live", "make it live" | Squash-merge the draft's PR into the live branch — exactly what "✅ Publish" does. Only when they explicitly ask; if several drafts are open, ask which; if it is one option in a group, close the sibling PRs afterwards (`gh pr close <n>`, never `--delete-branch`); confirm once the deploy has finished. |
+| "preview", "show me", "let me see it" | The draft's preview link — the one `node .blinkpages/wait-deploy.mjs <branch>` prints once it is live (it reads the PR's sticky "🔍 Open Preview" comment). For an *existing* draft, find its branch (the open-drafts list in **GitHub from the command line**, `draft-*` heads, match the title) and run it on that. A "preview of the live site" is the live site itself. |
+| "publish", "take it live", "go live", "make it live" | Squash-merge the draft's PR into the live branch — exactly what "✅ Publish" does. Only when they explicitly ask; if several drafts are open, ask which; if it is one option in a group, close the sibling PRs afterwards (closing keeps their branches); confirm once the deploy has finished. Commands: **GitHub from the command line**. |
 | "another version", "a variation", "an option", "two takes" | A sibling in the same group: `draft-<slug>/v2` + its own PR off the live branch ("+ Create Variation" / "Save as a new variation"). Start it from `v1` when it should build on that work, from live when it should not. Never stack one on another — see **Multiple options**. |
 | "compare them", "side by side" | The editor's "Compare" view — drafts and the live site as columns, PR titles as the labels. Point them there; nothing to build. |
 | "undo", "revert", "put it back" | "Undo the last change on this version" in the editor; from the CLI, `git revert HEAD` and push **on the same branch**. On the live branch this redeploys production immediately — confirm before doing it there. |
-| "delete / remove / throw away this draft" | "Remove this draft" = close the PR and **keep** the branch (`gh pr close <n>`, no `--delete-branch`), so it can be reopened later. |
-| "what drafts do I have?", "which ones are open?" | `gh pr list --state open` filtered to `draft-*` heads — or "open Drafts in your editor". Answer in draft **names** (the PR titles), never branch names. |
+| "delete / remove / throw away this draft" | "Remove this draft" = close the PR and **keep** the branch (the close command in **GitHub from the command line** does both), so it can be reopened later. |
+| "what drafts do I have?", "which ones are open?" | The open-drafts list in **GitHub from the command line** (`draft-*` heads) — or "open Drafts in your editor". Answer in draft **names** (the PR titles), never branch names. |
 | "mark this post as a draft", "unpublish this post" | Astro's `draft: true` frontmatter on a content entry (the site's own code hides it from the build) — **not** a BlinkPages draft. Ask which they mean if unclear; the change itself still ships as a BlinkPages draft. |
 | "make it private" | A platform setting (`protectedPaths`), not a code change — see the end of this file. Keep an already-gated prefix out of the sitemap. |
 | "is my edit done yet?" (something they queued) | Queued work waits for someone to run the `blinkpages` skill (`/blinkpages` in Claude Code, `$blinkpages` in Codex) or follow **Working the queue** in `AGENTS.md`; the in-page progress card and "Activity" resolve when the job reports back. |
@@ -181,7 +181,7 @@ point at the button when that is the better answer:
 Route the request:
 
 - **The owner references an existing draft or variation** ("the holiday draft", "that punchier-hero version") →
-  find its open PR (`gh pr list --state open` — drafts are the `draft-*` head branches; match on the PR title,
+  find its open PR (the open-drafts list in **GitHub from the command line** — drafts are the `draft-*` head branches; match on the PR title,
   which is the name the owner sees), check out that branch, and commit there. Its preview refreshes on push —
   run `node .blinkpages/wait-deploy.mjs` before you point the owner at it again.
 - **Anything else is about the live site** → base the work on `main`, but deliver it as a **new draft** (see
@@ -214,11 +214,12 @@ git fetch origin && git checkout -b draft-<slug>/v1 origin/main
 # 2. Make the edit (inside writableRoots), one logical concern per commit
 git add <changed paths> && git commit -m "blinkpages-ai: <what changed>"
 
-# 3. Push AND open the PR — the open PR is what makes it a draft with a preview. ALWAYS --base main.
+# 3. Push AND open the PR — the open PR is what makes it a draft with a preview. ALWAYS base=main.
+#    gh api (REST), never `gh pr create`: see "GitHub from the command line" below for why and for <owner>/<repo>.
 git push -u origin draft-<slug>/v1
-gh pr create --base main --head draft-<slug>/v1 \
-  --title "<short human title — this names the draft in the owner's editor>" \
-  --body "<one-line plain-language summary>"        # a regular open PR — NEVER --draft
+gh api repos/<owner>/<repo>/pulls -f base=main -f head=draft-<slug>/v1 \
+  -f title="<short human title — this names the draft in the owner's editor>" \
+  -f body="<one-line plain-language summary>" --jq .html_url   # a regular open PR — NEVER draft=true
 
 # 4. Wait until the preview is LIVE, and get its link (it prints the address once the build is up)
 node .blinkpages/wait-deploy.mjs draft-<slug>/v1
@@ -232,10 +233,20 @@ node .blinkpages/wait-deploy.mjs draft-<slug>/v1
   BlinkPages), so it returns "no checks reported" at once and proves nothing. Exit codes: **0** live — the
   printed address is the link; **1** the build failed — there is no preview, so fix the draft and push again,
   and send no link; **2** still building after 10 minutes — tell the owner the draft is saved and its preview is
-  on its way, and re-run before you send the link; **3** you can't check from here (no `gh`, not signed in, no
-  open PR) — use the no-`gh` route (push, then the owner presses Create PR).
+  on its way, and re-run before you send the link; **3** it couldn't ask GitHub (no `gh`, not signed in, or the
+  API refused or couldn't be reached) — that says nothing about whether a PR exists, so **don't open another
+  one**: if you couldn't open the PR in the first place either, use the no-`gh` route (push, then the owner
+  presses Create PR); otherwise use the fallback check below; **4** GitHub answered and the branch has no open
+  PR (never opened, closed, or already published) — open one (step 3) and re-run.
 - Every push to an existing draft rebuilds its preview, so run it again after each push before pointing the owner
   back at the link — until the new build lands they would see the previous version.
+- **When the script can't ask GitHub (exit 3), use the one fallback it prints — nothing homemade.** Request the
+  preview address's headers without following redirects (`curl -sI <address>`), at most every 30 seconds for
+  about 5 minutes: a **302** to the site login means a preview is up — hand it over, and say the newest change
+  can take a minute to show; a **503** (`x-blink-preview-state: building`) means still building; a **404** means
+  nothing is bound there yet. **Never fetch the page looking for your change**: previews sit behind the site
+  login, so every unauthenticated request gets the 302 and the text never shows — a loop waiting for it never
+  ends.
 - **Where the address comes from, for when you can't run the check** (Route B in `AGENTS.md`):
   `https://<alias>--<tenantId>.blinkpages.dev`, where `<alias>` is the branch name **lowercased**, with every
   non-alphanumeric run collapsed to a single `-` — so a foldered branch `draft-holiday/v2` becomes the alias
@@ -248,12 +259,34 @@ node .blinkpages/wait-deploy.mjs draft-<slug>/v1
 - **Tell the owner in their language** — draft / preview / publish / live, never branch / commit / merge / PR:
   *"I've created a draft called '<title>'. Preview it here: <url> — you'll be asked to sign in with your site
   login. When you're happy, hit Publish in the editor, or tell me and I'll publish it."*
-- **Publish only when the owner explicitly says so:** `gh pr merge draft-<slug>/v1 --squash` — the same
-  squash-merge the editor's Publish button does. Production deploys from `main` automatically; confirm to the
-  owner once it's live. Never auto-publish a draft. **If the draft is one option in a group** (its `/vN` folder
-  has other open options), publishing it in the editor auto-discards the rest; when you publish from the CLI
-  you must do that yourself — close the other options' PRs (`gh pr close <n>`) after the merge — and do **not**
-  `--delete-branch` any of them, so a discarded option stays reopenable.
+- **Publish only when the owner explicitly says so:** the squash-merge in **GitHub from the command line** —
+  the same squash-merge the editor's Publish button does. Production deploys from `main` automatically; confirm
+  to the owner once it's live. Never auto-publish a draft. **If the draft is one option in a group** (its `/vN`
+  folder has other open options), publishing it in the editor auto-discards the rest; when you publish from the
+  CLI you must do that yourself — close the other options' PRs after the merge — and do **not** delete any of
+  their branches, so a discarded option stays reopenable.
+
+### GitHub from the command line: `gh api`, never `gh pr`
+
+Every pull-request step uses `gh api` (GitHub's REST API). `gh pr …` and `gh repo view` run on GitHub's GraphQL
+API, which Claude Code's cloud sessions refuse (HTTP 403 "GitHub GraphQL is not available from Claude Code
+sessions"); `gh api` works wherever `gh` is signed in. `<owner>/<repo>` is this site's repository —
+`github.owner` / `github.repo` in `.migrate-to-astro/tenant.*.json` (`AGENTS.md` has it written out).
+
+```bash
+# open a draft's PR (a regular PR; never draft=true). A 422 "A pull request already exists" means it has one.
+gh api repos/<owner>/<repo>/pulls -f base=main -f head=draft-<slug>/v1 -f title="<title>" -f body="<summary>" --jq .html_url
+# the open drafts: [number, branch, title]
+gh api "repos/<owner>/<repo>/pulls?state=open&per_page=100" --jq 'map(select(.head.ref | startswith("draft-")) | [.number, .head.ref, .title])[]'
+# one branch's open PR number
+gh api "repos/<owner>/<repo>/pulls?head=<owner>:<branch>&state=open" --jq '.[0].number'
+# close a draft — "Remove this draft"; the branch stays, so it can be reopened
+gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -f state=closed
+# publish — the squash-merge the editor's Publish button does
+gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge -f merge_method=squash
+# comment on a draft's PR
+gh api repos/<owner>/<repo>/issues/<n>/comments -f body="<text>"
+```
 
 ---
 
@@ -280,7 +313,7 @@ options** `…/v1 …/v2 …/v3` (compared alongside the live site). "A couple o
    pre-created one because the owner checked "Save as a new draft/variation"), its folder **is** the group — add
    the next option as a sibling under the same folder (see step 2). If you're on the live branch (`main`), **do
    not** commit onto `main`: create the first option exactly as in **The draft loop** above —
-   `draft-<slug>/v1` off `origin/main`, PR `--base main`. Keep `<slug>` short + distinctive (it's the preview host
+   `draft-<slug>/v1` off `origin/main`, PR `base=main`. Keep `<slug>` short + distinctive (it's the preview host
    label) and give the PR a plain, human-recognizable title (e.g. "Punchier hero headline"), never a raw copy of
    the prompt. **Reserve `/` in `draft-*` names for grouping** — the slug itself never contains a `/`. If the
    folder/branch already exists on the repo, suffix the slug (`draft-hero-2/v1`) so you start a genuinely new
@@ -291,10 +324,11 @@ options** `…/v1 …/v2 …/v3` (compared alongside the live site). "A couple o
    # …make a genuinely different take (different copy / layout / theme), staying inside writableRoots…
    git add -A && git commit -m "blinkpages-ai: <what this option tries>"
    git push -u origin draft-<slug>/v2
-   gh pr create --base main --head draft-<slug>/v2 \            # ALWAYS --base main — a SIBLING, never a sub-PR
-     --title "<short option title>" --body "Option in the draft-<slug> group."
+   # ALWAYS base=main — a SIBLING, never a sub-PR
+   gh api repos/<owner>/<repo>/pulls -f base=main -f head=draft-<slug>/v2 \
+     -f title="<short option title>" -f body="Option in the draft-<slug> group." --jq .html_url
    ```
-   `--base main` is what makes every option directly publishable; the shared `draft-<slug>/…` folder is what
+   `base=main` is what makes every option directly publishable; the shared `draft-<slug>/…` folder is what
    groups them. Nothing else is needed — the editor's drafts list and compare view pick up every open PR and
    cluster them by folder, and each branch gets its own preview URL. Bump `vN` for each further option
    (`…/v3`, `…/v4`, …).
@@ -305,10 +339,10 @@ options** `…/v1 …/v2 …/v3` (compared alongside the live site). "A couple o
    owner the full set of links it printed, the same way as in **The draft loop**. Tell them that
    publishing any one option makes it live and discards the others.
 
-> **Stacked sub-PR (advanced, deliberate — NOT for options).** `gh pr create --base <draftBranch>` still works
+> **Stacked sub-PR (advanced, deliberate — NOT for options).** A PR opened with `base=<draftBranch>` still works
 > for the rare case where a change genuinely merges *into* another draft (an increment built on top of it, not an
 > alternative to it). **Never** use it for options: a stacked option "publishes" into its sibling instead of the
-> live site, and picking a winner merges it nowhere useful. Options are always `--base main`.
+> live site, and picking a winner merges it nowhere useful. Options are always `base=main`.
 
 Fanning out to multiple options is this AI edit's job — a multi-option request belongs here, not squeezed
 into a single in-place edit.

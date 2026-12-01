@@ -19,6 +19,13 @@
 //
 // Needs `gh`, signed in — the same as opening the pull request. No BlinkPages token, no secrets.
 //
+// REST ONLY. Every GitHub call here is `gh api <REST path>`: never `gh pr …`, `gh repo view` or `gh api graphql`.
+// Those run on GitHub's GraphQL API, which the GitHub proxy in Claude Code cloud sessions refuses (HTTP 403
+// "GitHub GraphQL is not available from Claude Code sessions"), while REST calls pass. A `gh pr view` here once
+// turned that refusal into "couldn't find a pull request" on a draft whose pull request was open the whole time
+// (canary, 2026-12-01). The repository comes from the tenant marker, else the git remote — never `gh repo view`.
+// wait-deploy.test.mjs holds the invariant.
+//
 // CLI:
 //   node .blinkpages/wait-deploy.mjs [<branch>] [--timeout <seconds>] [--json]
 //     <branch>    the draft branch (default: the one checked out)
@@ -29,7 +36,10 @@
 //   0  live: stdout is the address to hand over
 //   1  the build FAILED, or previews are switched off: there is no preview — do not send a link
 //   2  timed out: the draft is saved but its preview is still building — re-run before sending a link
-//   3  could not check: no `gh` / not signed in, no open pull request, or this is the live branch
+//   3  couldn't ask GitHub: no `gh`, not signed in, the API refused or couldn't be reached (or this is the live
+//      branch). It says NOTHING about whether a pull request exists — don't open another one because of it.
+//      The message ends with the one fallback check to use instead.
+//   4  no open pull request: GitHub answered, and this branch has none (never opened, closed, or published)
 
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -42,7 +52,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const firstLine = (s) => String(s || "").trim().split("\n")[0];
 const short = (sha) => (sha ? String(sha).slice(0, 7) : "?");
 
-export const EXIT = { LIVE: 0, FAILED: 1, TIMEOUT: 2, CANNOT_CHECK: 3 };
+export const EXIT = { LIVE: 0, FAILED: 1, TIMEOUT: 2, CANNOT_CHECK: 3, NO_PR: 4 };
 const POLL_MS = 5000;
 const PROGRESS_MS = 30000;
 const PROBE_WINDOW_MS = 60000;
@@ -53,20 +63,64 @@ const MAX_ALIAS = 37;
 
 const fail = (exitCode, msg) => Object.assign(new Error(msg), { exitCode });
 
-// The real `gh`: stdout as a string. A missing binary is "could not check"; any other failure is thrown
-// with gh's own stderr so the caller can decide (a missing pull request vs a transient API error).
+// The real `gh`: stdout as a string. Any failure is thrown with gh's own words (the line naming the HTTP
+// status when there is one), tagged `kind: GH_MISSING` when the binary isn't there, so the caller can say
+// what actually went wrong. An empty result is an answer, never an error: that's how "no pull request" looks.
+export const GH_MISSING = "gh-missing";
 function ghCli(args) {
   try {
     return execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
   } catch (e) {
-    if (e && e.code === "ENOENT") {
-      throw fail(EXIT.CANNOT_CHECK, "`gh` (the GitHub CLI) isn't installed here, so the preview can't be checked. " +
-        "Don't present the address as working — say it will be ready about a minute after the pull request opens.");
-    }
-    throw new Error(firstLine((e && e.stderr) || (e && e.message) || e));
+    if (e && e.code === "ENOENT") throw Object.assign(new Error("`gh` (the GitHub CLI) isn't installed here"), { kind: GH_MISSING });
+    const text = String((e && e.stderr) || (e && e.message) || e).trim();
+    throw new Error(text.split("\n").find((l) => /HTTP \d{3}/.test(l)) || firstLine(text));
   }
 }
 const ghJson = (gh, args) => JSON.parse(gh(args) || "null");
+
+// What a failed `gh` call means, in words an assistant can act on. Pure.
+export function describeGhError(e) {
+  if (e && e.kind === GH_MISSING) return "`gh` (the GitHub CLI) isn't installed here";
+  const msg = String((e && e.message) || e || "unknown error");
+  if (/HTTP 401|auth login|not logged in|authentication required/i.test(msg)) return `\`gh\` isn't signed in to GitHub here (${msg})`;
+  if (/HTTP 403|graphql/i.test(msg)) return `the GitHub API refused the request (${msg})`;
+  if (/HTTP 404|not found/i.test(msg)) return `GitHub says the repository isn't there or this login can't see it (${msg})`;
+  if (/HTTP 5\d\d/.test(msg)) return `GitHub answered with a server error (${msg})`;
+  return `couldn't reach GitHub (${msg})`;
+}
+
+// The one check to use when this script can't ask GitHub. Spelled out in the error itself, because the
+// alternative an assistant invents — reloading the page until its new text shows — can never succeed:
+// previews sit behind the site login, so every unauthenticated request gets the 302, never the page. Pure.
+export function fallbackAdvice(url) {
+  const addr = url || "the preview address (the pull request's \"🔍 Open Preview\" link)";
+  return `If you need to answer without this script: request the headers of ${addr} without following redirects ` +
+    `(\`curl -sI ${url || "<address>"}\`), at most every 30 seconds for about 5 minutes. A 302 to the site login means ` +
+    "a preview is up — hand the address over and say the newest change can take a minute to show. A 503 " +
+    "(x-blink-preview-state: building) means still building. A 404 means nothing is bound there yet; if it lasts " +
+    "past a couple of minutes, check the branch name and that its pull request is open. Never fetch the page " +
+    "looking for your change: it is behind the site login, so its text is never visible to you.";
+}
+
+// A failed GitHub call → "couldn't ask GitHub" (EXIT.CANNOT_CHECK), worded so it can't be read as "no pull request".
+const cannotAsk = (e, what, url) => (e && e.exitCode !== undefined ? e : fail(EXIT.CANNOT_CHECK,
+  `couldn't ${what}: ${describeGhError(e)}. That says nothing about whether a pull request exists — don't open ` +
+  `another one because of it. ${fallbackAdvice(url)}`));
+
+// owner/repo from a git remote URL — https, ssh (git@host:owner/repo.git) or the proxied form a cloud session
+// uses (http://local_proxy@127.0.0.1:<port>/git/owner/repo): the last two path segments. Pure.
+export function repoFromRemote(remote) {
+  const s = String(remote || "").trim().replace(/\/+$/, "").replace(/\.git$/, "");
+  if (!s) return null;
+  let path = s;
+  if (s.includes("://")) { try { path = new URL(s).pathname; } catch { return null; } }
+  else path = s.replace(/^[^/:]+:/, "");
+  const parts = path.split("/").filter(Boolean);
+  if (parts.length < 2) return null;
+  const [owner, repo] = parts.slice(-2);
+  const ok = (x) => /^[A-Za-z0-9_.-]+$/.test(x);
+  return ok(owner) && ok(repo) ? `${owner}/${repo}` : null;
+}
 
 // Branch → preview alias, for the fallback only (astro-site-ops scripts/branch-alias.mjs is canonical):
 // ASCII-lowercase, every non-alphanumeric run → "-", trimmed. An empty slug becomes `pr-<n>`, as the
@@ -98,6 +152,18 @@ export function previewUrlFromComment(body, { tenantId, previewBase = "blinkpage
 }
 
 const at = (x) => Date.parse((x && x.created_at) || "") || 0;
+
+// The branch's pull request, from REST `pulls?head=…&state=all`. An open one wins wherever it sits in the list:
+// branch names get reused (a demo reset, a draft reopened as new), so a head often has closed pull requests
+// beside the open one. With none open, the newest says why there's no preview.
+// → { number, state: "open" | "closed" | "merged", url } or null. Pure.
+export function pickPullRequest(list) {
+  const prs = (Array.isArray(list) ? list : []).filter((p) => p && p.number)
+    .sort((a, b) => at(b) - at(a) || b.number - a.number);
+  const p = prs.find((x) => x.state === "open") || prs[0];
+  if (!p) return null;
+  return { number: p.number, state: p.state === "open" ? "open" : p.merged_at ? "merged" : "closed", url: p.html_url || null };
+}
 
 // The newest deployment of a list. GitHub returns newest first, but don't lean on it: a re-deploy of the
 // same commit makes a NEW deployment, and if that one is still building we are pending, not done. Pure.
@@ -134,33 +200,42 @@ export function classifyProbe(status, headers) {
 // Throws an Error carrying `exitCode` (EXIT.*) otherwise. Every side effect is injectable for the tests.
 export async function waitForPreview({
   branch, timeoutMs = 600000, localSha = null, marker,
-  gh = ghCli, fetchImpl = globalThis.fetch, sleepImpl = sleep, now = Date.now,
+  gh = ghCli, gitImpl = git, fetchImpl = globalThis.fetch, sleepImpl = sleep, now = Date.now,
   log = (s) => process.stderr.write(s + "\n"),
 } = {}) {
   const cfg = marker || readTenantMarker().cfg;
   const gcfg = cfg.github || {};
   const previewBase = cfg.previewBase || "blinkpages.dev";
-  let nwo = gcfg.owner && gcfg.repo ? `${gcfg.owner}/${gcfg.repo}` : null;
-  if (!nwo) {
-    try { nwo = gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim(); }
-    catch (e) { throw e.exitCode !== undefined ? e : fail(EXIT.CANNOT_CHECK, `couldn't tell which GitHub repository this is: ${e.message}`); }
-  }
   if (!branch) throw fail(EXIT.CANNOT_CHECK, "no branch given and none is checked out — pass the draft branch name");
   if (branch === (gcfg.branch || "main")) {
     throw fail(EXIT.CANNOT_CHECK, `${branch} is the live branch — it has no preview. This checks draft branches only.`);
   }
+  // Where the preview will be, for the fallback advice (the sticky comment, read later, is authoritative).
+  const guessAlias = aliasFor(branch);
+  const guessUrl = guessAlias && cfg.tenantId ? `https://${guessAlias}--${cfg.tenantId}.${previewBase}` : null;
 
-  // The open pull request is what makes a preview exist at all.
+  const nwo = gcfg.owner && gcfg.repo ? `${gcfg.owner}/${gcfg.repo}` : repoFromRemote(gitImpl(["remote", "get-url", "origin"]));
+  if (!nwo) {
+    throw fail(EXIT.CANNOT_CHECK, "couldn't tell which GitHub repository this is (the tenant marker has no github " +
+      `owner/repo and the origin remote doesn't name one). ${fallbackAdvice(guessUrl)}`);
+  }
+
+  // The open pull request is what makes a preview exist at all. An empty list is GitHub ANSWERING "none";
+  // a thrown call is GitHub not answering — the two must never share a message (or an exit code).
   let pr;
   try {
-    pr = ghJson(gh, ["pr", "view", branch, "--repo", nwo, "--json", "number,state,url"]);
+    const head = encodeURIComponent(`${nwo.split("/")[0]}:${branch}`);
+    pr = pickPullRequest(ghJson(gh, ["api", `repos/${nwo}/pulls?head=${head}&state=all&per_page=30`]));
   } catch (e) {
-    if (e.exitCode !== undefined) throw e;
-    throw fail(EXIT.CANNOT_CHECK, `couldn't find a pull request for ${branch} (${e.message}). ` +
-      "Without an open pull request there is no preview — open one (gh pr create), or ask the owner to press Create PR.");
+    throw cannotAsk(e, `look up the pull request for ${branch}`, guessUrl);
   }
-  if (!pr || pr.state !== "OPEN") {
-    throw fail(EXIT.CANNOT_CHECK, `the pull request for ${branch} is ${pr ? String(pr.state).toLowerCase() : "missing"} — only an open pull request has a preview.`);
+  if (!pr) {
+    throw fail(EXIT.NO_PR, `GitHub has no pull request for ${branch}, so it has no preview. Open one (the guide's ` +
+      "draft recipe), or ask the owner to press Create PR — and push the branch first if you haven't.");
+  }
+  if (pr.state !== "open") {
+    throw fail(EXIT.NO_PR, `the pull request for ${branch} (#${pr.number}) is ${pr.state} — only an open pull request has a preview. ` +
+      (pr.state === "merged" ? "A merged draft is already published: the change is on the live site." : "Reopen it if the owner wants that draft back, or open a new one."));
   }
 
   // 1. The Deployment for the branch's pushed head. Re-read the head every poll: a later push supersedes
@@ -190,7 +265,7 @@ export async function waitForPreview({
       ghErrors = 0;
     } catch (e) {
       if (e.exitCode !== undefined) throw e;
-      if (++ghErrors >= 5) throw fail(EXIT.CANNOT_CHECK, `couldn't read the preview's build status from GitHub: ${e.message}`);
+      if (++ghErrors >= 5) throw cannotAsk(e, "read the preview's build status from GitHub", guessUrl);
     }
     if (verdict.state === "success") break;
     if (verdict.state === "failure" || verdict.state === "error") {

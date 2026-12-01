@@ -35,7 +35,7 @@ waiting?”** — that is a specific thing with its own steps: see **Working the
 - **A draft is a branch named `draft-<slug>/v1` plus an ordinary open pull request against
   `main`.** Both halves are required. A pushed branch with **no open pull request** gets no
   preview and never appears in the owner's drafts list — it is invisible to them. Never open a *GitHub
-  draft-status* PR (never `--draft`): the Publish button cannot merge one.
+  draft-status* PR (never `draft=true`): the Publish button cannot merge one.
 - **Keep `<slug>` short and distinctive** — it becomes the preview web address, and if it collides with
   another open draft's, yours gets no preview at all (see **The preview address**).
 - **Only edit inside `public/` and `src/`.** Nothing outside those folders. One logical change per commit.
@@ -74,7 +74,7 @@ Pick the route that matches what you can actually do right now.
 
 ### Route A — you can reach the network
 
-Use this only if you can genuinely run network commands (a local terminal with `git` and `gh` signed in).
+Use this only if you can genuinely run network commands (a terminal with `git` and `gh` signed in).
 
 ```bash
 git fetch origin
@@ -82,22 +82,22 @@ git checkout -b draft-<slug>/v1 origin/main
 # ...make the edits...
 git add -A && git commit -m "<what changed>"
 git push -u origin draft-<slug>/v1
-gh pr create --base main --head draft-<slug>/v1 --title "<short, human title>"
+gh api repos/nsquared-team/a11y-practice-pluto/pulls -f base=main -f head=draft-<slug>/v1 -f title="<short, human title>"
 node .blinkpages/wait-deploy.mjs draft-<slug>/v1
 ```
 
-The last command waits until the preview has actually been built and answers, then prints its address — the
-link from the pull request's sticky **"🔍 Open Preview"** comment. Hand over **that** address, and only once it
-has printed it: opened before the build lands, the address shows a bare Cloudflare error page. Don't wait with
-`gh pr checks` instead — this repository has no checks (the preview is built at BlinkPages), so it returns at
-once. If the script says the build failed, fix the draft before handing anything to the owner; if it is still
-building, tell the owner the draft is saved and run it again before sending the link.
+Use `gh api` as shown, never `gh pr …` (Claude Code's cloud sessions refuse it). The last command waits until
+the preview is built and answering, then prints its address (the pull request's **"🔍 Open Preview"** link).
+Hand over only an address it printed: opened before the build lands, it shows an error page. Then do what it
+says: build failed → fix the draft first; still building → tell the owner the draft is saved, re-run before
+sending the link; no open pull request → open one, re-run; **couldn't ask GitHub** → that is *not* "no pull
+request", so don't open another: use the one header check it prints (a 302 to the site login means up; never
+fetch the page for your change — it is behind the login, so the text never shows).
 
-**If `gh` is missing or not signed in** — common in a local Codex/CLI setup that has `git` but no GitHub
-CLI — push the branch anyway, then stop and tell the owner to press **"Create PR"** in their AI tool,
-exactly as in Route B. Do **not** hand back a pushed branch as though it were a draft: without an open pull request it gets
-no preview and never appears in their drafts list. Working the queue is unaffected — those jobs already
-have their branch and pull request, so they only need `git push`.
+**If `gh` is missing or not signed in** (common in a local Codex/CLI setup), push the branch anyway, then
+tell the owner to press **"Create PR"** in their AI tool, as in Route B: a pushed branch with no open pull
+request gets no preview and isn't in their drafts list. Queue jobs already have their pull request, so they
+only need `git push`.
 
 ### Route B — you have no network access
 
@@ -117,9 +117,9 @@ Never claim you opened a pull request, and never present the preview address as 
 
 ## The preview address
 
-**The authoritative link is the one BlinkPages posts on the pull request**, in its sticky
-**"🔍 Open Preview"** comment — and `node .blinkpages/wait-deploy.mjs <branch>` prints exactly that link once the
-preview is live. Whenever you can run it, hand over only an address it printed.
+**The authoritative link is the pull request's sticky "🔍 Open Preview" comment**, which
+`node .blinkpages/wait-deploy.mjs <branch>` prints once the preview is live — whenever you can run it, hand
+over only that.
 
 When you cannot — Route B — you can work the address out offline:
 
@@ -165,10 +165,11 @@ compare drafts side by side, and has the **Publish** button. Publishing puts the
 https://www.discoverpluto.site and the site redeploys on its own.
 
 Publish on their behalf **only** when they explicitly ask you to, and only if you have network access:
-`gh pr merge draft-<slug>/v1 --squash` — the same squash-merge the Publish button does. If several drafts
-are open, ask which one. If the draft is one option in a group, close the other options' pull requests
-afterwards (`gh pr close <n>` — never `--delete-branch`, so a discarded option stays reopenable); the editor
-does that automatically, the command line does not. Confirm to the owner once the site has redeployed.
+`gh api -X PUT repos/nsquared-team/a11y-practice-pluto/pulls/<n>/merge -f merge_method=squash` — the Publish button's
+squash-merge (`<n>`: its number, from the drafts list below). If several drafts are open, ask which. If it
+is one option in a group, close the other options' pull requests afterwards
+(`gh api -X PATCH repos/nsquared-team/a11y-practice-pluto/pulls/<n> -f state=closed`; the branch stays reopenable); the editor
+does that itself, the command line does not. Confirm once the site has redeployed.
 
 ## Offering options
 
@@ -207,8 +208,8 @@ Owners speak in *site* words. Each one maps to a single mechanic; the editor's o
 | "another version / variation / option" | A sibling `draft-<slug>/v2` with its own pull request against `main` ("+ Create Variation"). Start it from `v1` if it should build on that work, from live if not. Never stack one on another. |
 | "compare them" | The "Compare" view in their editor — drafts and the live site side by side, pull-request titles as the labels. Point them there. |
 | "undo", "put it back" | "Undo the last change on this version" in the editor; from the command line, `git revert HEAD` and push **on the same branch**. On the live branch that redeploys the live site immediately — confirm first. |
-| "delete / remove this draft" | "Remove this draft" = close its pull request and **keep** the branch (`gh pr close <n>`, never `--delete-branch`) so it can be reopened. |
-| "what drafts do I have?" | Open pull requests whose branch starts with `draft-` (`gh pr list --state open`) — or "open Drafts in your editor". Answer in draft *names* (the titles), never branch names. |
+| "delete / remove this draft" | "Remove this draft" = close its pull request and **keep** the branch (the close command under **Publishing**) so it can be reopened. |
+| "what drafts do I have?" | Open pull requests whose branch starts with `draft-`: `gh api "repos/nsquared-team/a11y-practice-pluto/pulls?state=open" --jq 'map([.number, .head.ref, .title])[]'` — or "open Drafts in your editor". Answer in draft *names* (the titles), never branch names. |
 | "mark this post as a draft" | Astro's `draft: true` on a content entry (hides it from the site) — **not** a BlinkPages draft. Ask which they mean if unclear; the change itself still ships as a BlinkPages draft. |
 
 ## Working the queue
