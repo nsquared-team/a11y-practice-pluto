@@ -117,9 +117,8 @@ Never claim you opened a pull request, and never present the preview address as 
 
 ## The preview address
 
-**The authoritative link is the pull request's sticky "🔍 Open Preview" comment**, which
-`node .blinkpages/wait-deploy.mjs <branch>` prints once the preview is live — whenever you can run it, hand
-over only that.
+**The authoritative link is the one `node .blinkpages/wait-deploy.mjs <branch>` prints** (the pull request's
+sticky "🔍 Open Preview" comment) — whenever you can run it, hand over only that.
 
 When you cannot — Route B — you can work the address out offline:
 
@@ -136,7 +135,7 @@ collapsed to a single `-`, and leading and trailing `-` removed. The `/` is not 
 work out by hand: do not guess; say the address will be on the pull request.
 
 Hand that over as where the preview **will** appear once the build finishes — never as somewhere you have
-checked. You cannot see from here whether the build succeeded, and if it failed there is no preview at all.
+checked: if the build failed there is no preview at all.
 
 **Two branch names with the same alias collide** (`draft-holiday/v1` and `draft-holiday-v1`): the second
 build **fails, naming the branch that holds the address**, and gets no preview until one is renamed. Never
@@ -162,14 +161,18 @@ delivered.
 
 The owner publishes. Their site editor is at **https://www.discoverpluto.site/_blink/admin** — it lists every open draft, lets them
 compare drafts side by side, and has the **Publish** button. Publishing puts the draft live on
-https://www.discoverpluto.site and the site redeploys on its own.
+https://www.discoverpluto.site.
 
 Publish on their behalf **only** when they explicitly ask you to, and only if you have network access:
 `gh api -X PUT repos/nsquared-team/a11y-practice-pluto/pulls/<n>/merge -f merge_method=squash` — the Publish button's
 squash-merge (`<n>`: its number, from the drafts list below). If several drafts are open, ask which. If it
 is one option in a group, close the other options' pull requests afterwards
 (`gh api -X PATCH repos/nsquared-team/a11y-practice-pluto/pulls/<n> -f state=closed`; the branch stays reopenable); the editor
-does that itself, the command line does not. Confirm once the site has redeployed.
+does that itself, the command line does not.
+
+After anything lands on `main`, run `node .blinkpages/wait-deploy.mjs main` and say it's live
+only once that succeeds. If it fails, relay its reason and do what it says: fix a cause in the site, or
+say the team is alerted. No empty "redeploy" commits. Escalate only if no deploy started.
 
 ## Offering options
 
@@ -214,9 +217,7 @@ Owners speak in *site* words. Each one maps to a single mechanic; the editor's o
 
 ## Working the queue
 
-The long form of this section is the `blinkpages` skill at `.agents/skills/blinkpages/SKILL.md` (`$blinkpages`
-in Codex), with the content-job procedure in `content-jobs.md` beside it. Use whichever your tool has loaded;
-they do the same thing.
+Its long form is the `blinkpages` skill (above) and its `content-jobs.md`; they do the same thing.
 
 Working the queue never stops to ask: take a reasonable, easily reversed reading and note it, or strand the
 job per the skill's **Strand a job**.
@@ -248,7 +249,7 @@ node .blinkpages/queue.mjs list
 ```
 
 It prints a link; the **owner** opens it, checks the code matches and clicks **Approve** (nothing to copy back).
-The login lasts **24 hours**, so a daily prompt is normal. The command then lists what's pending. If it reports that this site has no queue
+A daily prompt is normal. The command then lists what's pending. If it reports that this site has no queue
 endpoints yet, say so and stop.
 
 **2. Take one job.** Each row has an id:

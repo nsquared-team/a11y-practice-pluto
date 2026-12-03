@@ -64,6 +64,12 @@ The essentials:
   `.migrate-to-astro/tenant.*.json`) — and you say so. If it runs but **couldn't ask GitHub** (exit 3), that is
   not "no pull request": don't open another one; use the header check it prints (a 302 to the site login = up;
   never fetch the page for your change, it's behind the login). Previews ask for the site login the first time — say so.
+- **"It's live" only once you've checked.** After anything reaches the live branch (a publish, a direct commit
+  the owner confirmed), run `node .blinkpages/wait-deploy.mjs main` and tell the owner it's live only when it
+  succeeds. If it fails, relay the reason it prints in plain words and do what it says: fix a cause it names in
+  the site (as a draft), or tell the owner the BlinkPages team is already alerted. **Never push again without a
+  fix, and never make an empty "redeploy" commit** — it fails the same way. Escalate to
+  the BlinkPages team only when it says no deploy started. Details: the methodology's **The draft loop**.
 - **Speak the owner's language, and map it exactly.** "Draft", "preview", "publish", "another version",
   "compare", "undo", "remove this draft", "what drafts do I have?", "mark this post as a draft" each mean one
   specific thing — the methodology's **What the owner means** table is the mapping. Never answer in

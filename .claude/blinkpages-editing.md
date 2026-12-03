@@ -168,7 +168,7 @@ point at the button when that is the better answer:
 |---|---|
 | "draft", "save this as a draft" | A `draft-<slug>/v1` branch + **open** PR off the live branch ("Drafts" → "+ Create Draft" in the editor). If your work already touched the live branch, move it onto a draft branch first (`git stash` → `git checkout -b draft-<slug>/v1 origin/main` → `git stash pop`) — never commit it to live. |
 | "preview", "show me", "let me see it" | The draft's preview link — the one `node .blinkpages/wait-deploy.mjs <branch>` prints once it is live (it reads the PR's sticky "🔍 Open Preview" comment). For an *existing* draft, find its branch (the open-drafts list in **GitHub from the command line**, `draft-*` heads, match the title) and run it on that. A "preview of the live site" is the live site itself. |
-| "publish", "take it live", "go live", "make it live" | Squash-merge the draft's PR into the live branch — exactly what "✅ Publish" does. Only when they explicitly ask; if several drafts are open, ask which; if it is one option in a group, close the sibling PRs afterwards (closing keeps their branches); confirm once the deploy has finished. Commands: **GitHub from the command line**. |
+| "publish", "take it live", "go live", "make it live" | Squash-merge the draft's PR into the live branch — exactly what "✅ Publish" does. Only when they explicitly ask; if several drafts are open, ask which; if it is one option in a group, close the sibling PRs afterwards (closing keeps their branches); say it is live only once `node .blinkpages/wait-deploy.mjs main` does (see **The draft loop**). Commands: **GitHub from the command line**. |
 | "another version", "a variation", "an option", "two takes" | A sibling in the same group: `draft-<slug>/v2` + its own PR off the live branch ("+ Create Variation" / "Save as a new variation"). Start it from `v1` when it should build on that work, from live when it should not. Never stack one on another — see **Multiple options**. |
 | "compare them", "side by side" | The editor's "Compare" view — drafts and the live site as columns, PR titles as the labels. Point them there; nothing to build. |
 | "undo", "revert", "put it back" | "Undo the last change on this version" in the editor; from the CLI, `git revert HEAD` and push **on the same branch**. On the live branch this redeploys production immediately — confirm before doing it there. |
@@ -260,11 +260,21 @@ node .blinkpages/wait-deploy.mjs draft-<slug>/v1
   *"I've created a draft called '<title>'. Preview it here: <url> — you'll be asked to sign in with your site
   login. When you're happy, hit Publish in the editor, or tell me and I'll publish it."*
 - **Publish only when the owner explicitly says so:** the squash-merge in **GitHub from the command line** —
-  the same squash-merge the editor's Publish button does. Production deploys from `main` automatically; confirm
-  to the owner once it's live. Never auto-publish a draft. **If the draft is one option in a group** (its `/vN`
-  folder has other open options), publishing it in the editor auto-discards the rest; when you publish from the
-  CLI you must do that yourself — close the other options' PRs after the merge — and do **not** delete any of
-  their branches, so a discarded option stays reopenable.
+  the same squash-merge the editor's Publish button does. Never auto-publish a draft. **If the draft is one
+  option in a group** (its `/vN` folder has other open options), publishing it in the editor auto-discards the
+  rest; when you publish from the CLI you must do that yourself — close the other options' PRs after the merge —
+  and do **not** delete any of their branches, so a discarded option stays reopenable.
+- **After anything reaches `main`** (a publish, a direct commit the owner confirmed, a revert there), run
+  `node .blinkpages/wait-deploy.mjs main` and tell the owner it is live only once it exits **0** (it prints the
+  site's address). It waits on the live deploy of `main`'s newest commit. **1** = the live deploy failed, and it
+  prints why: relay that reason in plain words (if it says it will be fixed automatically, say so). If the
+  reason names something in the site — a file with an error, a redirect line — that's yours to fix: fix it as a
+  draft (or on the live branch if the owner says so) and the site updates once a change builds. Otherwise tell
+  the owner the BlinkPages team has already been alerted — it is, automatically. **Never push again without a
+  fix, and never make an empty "redeploy" commit**: it rebuilds the same files and fails the same way. **2** = still deploying, or waiting
+  behind an earlier deploy: say it is on its way, and re-run before calling it live — unless it says **no deploy
+  started**, the one case to tell the owner the BlinkPages team needs to look. **3** = it couldn't ask GitHub:
+  say you couldn't confirm it yet, and don't push because of it.
 
 ### GitHub from the command line: `gh api`, never `gh pr`
 

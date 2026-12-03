@@ -110,9 +110,11 @@ a BlinkPages setting) is `failed`, saying what to do instead.
    failed. Hand over a preview link only after `node .blinkpages/wait-deploy.mjs <branch>` prints it (run it
    per pushed draft now). Exit **1** = the build failed: fix, push, re-run; no link. **2** = still building:
    say it is on its way, re-run before linking. **3** = couldn't ask GitHub (no `gh`, not signed in, the API
-   refused), or the live branch, where the job is simply live: never open a PR because of it; use the header
-   check it prints (302 = up; never read the page, it's behind the login). **4** = no open PR on that branch:
-   open one, re-run. Never publish.
+   refused): never open a PR because of it; use the header check it prints (302 = up; never read the page,
+   it's behind the login). **4** = no open PR on that branch: open one, re-run. Never publish. A job on the
+   live branch has no preview: run it on that branch, and call the change live only when it exits 0. If it
+   fails, relay the reason it prints and do what it says (fix a cause in the site, or say the team is alerted);
+   never push again without a fix.
 
 ## Strand a job
 

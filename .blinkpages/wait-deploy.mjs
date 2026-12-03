@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// wait-deploy.mjs — confirm a draft's preview is LIVE before its link goes to the owner.
+// wait-deploy.mjs — confirm a draft's preview is LIVE before its link goes to the owner, or (given the live
+// branch) that a change on the live branch actually reached the live site.
 //
 // A preview address is predictable the moment a branch is named, but it only works once BlinkPages has
 // built and bound that commit — usually about a minute after the pull request opens or the push lands.
@@ -26,20 +27,34 @@
 // (canary, 2026-12-01). The repository comes from the tenant marker, else the git remote — never `gh repo view`.
 // wait-deploy.test.mjs holds the invariant.
 //
+// The LIVE branch (the marker's github.branch, default `main`) has no preview; for it the script waits instead on
+// the PRODUCTION Deployment of the branch's current head (environment "production", same verdict rules) and
+// skips the pull request, the comment and the probe. See waitForLive below.
+//
 // CLI:
 //   node .blinkpages/wait-deploy.mjs [<branch>] [--timeout <seconds>] [--json]
-//     <branch>    the draft branch (default: the one checked out)
+//     <branch>    the draft branch, or the live branch (default: the one checked out)
 //     --timeout   how long to wait for the build, in seconds (default 600)
 //     --json      print { url, branch, sha, pr, deployment, probe } instead of the bare address
+//                 (live branch: { url, branch, sha, deployment, state })
 //
-// Exit codes — each means something different to tell the owner:
+// Exit codes for a DRAFT — each means something different to tell the owner:
 //   0  live: stdout is the address to hand over
 //   1  the build FAILED, or previews are switched off: there is no preview — do not send a link
 //   2  timed out: the draft is saved but its preview is still building — re-run before sending a link
-//   3  couldn't ask GitHub: no `gh`, not signed in, the API refused or couldn't be reached (or this is the live
-//      branch). It says NOTHING about whether a pull request exists — don't open another one because of it.
+//   3  couldn't ask GitHub: no `gh`, not signed in, the API refused or couldn't be reached. It says NOTHING
+//      about whether a pull request exists — don't open another one because of it.
 //      The message ends with the one fallback check to use instead.
 //   4  no open pull request: GitHub answered, and this branch has none (never opened, closed, or published)
+//
+// Exit codes for the LIVE branch:
+//   0  the head commit is live: stdout is the live site's address (empty if the deploy didn't record one)
+//   1  the production deploy FAILED: the message carries the owner-readable reason from the deploy status.
+//      Relay it; the BlinkPages team is already alerted. Never push again or make an empty "redeploy" commit —
+//      it rebuilds the same files and fails the same way. (The build log is private: never point anyone at it.)
+//   2  timed out, and the message says which: the deploy is still running, or queued behind an earlier one
+//      (re-run later) — or NO deploy started for the head commit, the one case to escalate to the BlinkPages team
+//   3  couldn't ask GitHub — says nothing about whether the deploy worked; don't push because of it
 
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -179,7 +194,11 @@ export function newestDeployment(list) {
 export function deploymentVerdict(statuses) {
   const sts = (Array.isArray(statuses) ? statuses : []).slice().sort((a, b) => at(b) - at(a) || b.id - a.id);
   const s = sts.find((x) => x.state === "success" || x.state === "failure" || x.state === "error") || sts[0];
-  return { state: (s && s.state) || "pending", description: (s && s.description) || null, logUrl: (s && s.log_url) || null };
+  return {
+    state: (s && s.state) || "pending", description: (s && s.description) || null, logUrl: (s && s.log_url) || null,
+    // The live site's address, for the live branch's report (production statuses carry it). Absent when unset.
+    ...(s && s.environment_url ? { url: s.environment_url } : {}),
+  };
 }
 
 // What an unauthenticated GET of the preview address says. `headers` is a Headers or a plain object. Pure.
@@ -367,6 +386,171 @@ export async function waitForPreview({
   return { url, branch, sha, pr: pr.number, deployment: depId, probe };
 }
 
+// ── the live branch ──────────────────────────────────────────────────────────────────────────────────
+// A change that reaches the live branch is published by the central production deploy, which writes a
+// GitHub Deployment (environment "production") into this repo for the commit it built, and finishes it with
+// a status whose description is, on failure, a plain-language reason written for the owner. Before this mode
+// existed the script refused the live branch, and an assistant with no way to see a failed production deploy
+// pushed two empty "redeploy" commits and blamed GitHub (cascade-partners.com, 2026-12): every one of those
+// rebuilt the same files and failed the same way. The platform alarms the BlinkPages team on every failed
+// production deploy, so the only useful moves are: relay the reason, and never push again to "retry".
+
+// The status description, as words for the owner. A success description ("central deploy success · template=…")
+// and the old generic "central deploy failure" are bookkeeping, not a reason, so they read as unknown. Pure.
+export function ownerReason(description) {
+  const d = String(description || "").trim();
+  if (!d || /^central deploy\b/i.test(d)) return null;
+  return d;
+}
+
+// The message for a failed production deploy: the reason, then what to do and what never to do. It never
+// names the build log: that lives in BlinkPages' private repository, which the owner cannot open. Pure.
+// A reason the platform marks as its own ("…team has been alerted.", ADR-130) can't be fixed from this repo;
+// neither can one the platform says it fixes automatically. Anything else (a build error in a named file, a bad
+// redirect line) is the site's to fix. Pure.
+export const teamSideReason = (reason) =>
+  !reason || /BlinkPages team has been alerted|on BlinkPages' side|fix(?:ed|es)? automatically|automatically fix/i.test(reason);
+
+export function liveFailureMessage({ branch, sha, description }) {
+  const reason = ownerReason(description);
+  const said = reason || "the site couldn't be built or published (no reason was recorded)";
+  const auto = /fix(?:ed|es)? automatically|automatically fix/i.test(reason || "");
+  if (!teamSideReason(reason)) {
+    return [
+      `PRODUCTION DID NOT UPDATE: the live site's deploy of ${branch} at ${short(sha)} failed.`,
+      `Reason: ${said}`,
+      "This is in the site's own files, so it can be fixed from here. Fix the cause the reason names (as a draft, " +
+        "per the draft rules, unless the owner says to fix the live site directly); the live site updates as soon as a " +
+        "change builds. The BlinkPages team is alerted too, but don't wait on them for this.",
+      "Do NOT make an empty \"redeploy\" commit or push again without a fix: it rebuilds the same files and fails the same way.",
+      "Tell the owner, in plain words: their change has not gone live yet, why (the reason above, without jargon), and what you'll change to fix it.",
+    ].join("\n");
+  }
+  return [
+    `PRODUCTION DID NOT UPDATE: the live site's deploy of ${branch} at ${short(sha)} failed.`,
+    `Reason: ${said}`,
+    "The BlinkPages team is alerted automatically about every failed live deploy — you don't need to escalate it.",
+    "Do NOT push again and do NOT make an empty \"redeploy\" commit: it rebuilds the same files and fails the same way.",
+    "Tell the owner, in plain words: their change has not gone live yet, and why (the reason above, without jargon). " +
+      (auto ? "Say that, as the reason says, it gets fixed automatically on the next deploy, and " : "Say that ") +
+      "the BlinkPages team has already been alerted and is on it.",
+  ].join("\n");
+}
+
+// The message for a live deploy that hasn't finished by the timeout. `earlier` is the newest production
+// deployment of ANY commit when none exists for this one — { sha, state } — or null. Pure.
+//   - this commit's deploy is running          → on its way; re-run
+//   - an earlier commit's deploy is still running → deploys run one at a time, this one is queued; re-run
+//   - no deploy at all for this commit          → the one case to escalate: deploys may not be starting
+export function liveTimeoutMessage({ branch, sha, verdict, elapsed, earlier }) {
+  const dont = "Don't push again or make an empty \"redeploy\" commit.";
+  if (verdict.state !== "waiting") {
+    return `the live deploy of ${short(sha)} is still running after ${elapsed}s (${verdict.state}). The change is saved; ` +
+      `tell the owner it is on its way, and re-run this in a few minutes before saying it is live. ${dont}`;
+  }
+  if (earlier && earlier.sha && earlier.sha !== sha && !/^(success|failure|error|inactive)$/.test(earlier.state)) {
+    return `no deploy has started for ${short(sha)} after ${elapsed}s, but an earlier one (${short(earlier.sha)}) is still ` +
+      `running (${earlier.state}) — live deploys run one at a time, so this one starts after it. The change is saved; ` +
+      `tell the owner it is on its way, and re-run this in a few minutes. ${dont}`;
+  }
+  return `NO DEPLOY STARTED for ${branch} at ${short(sha)} after ${elapsed}s. A change on the live branch normally starts ` +
+    "deploying within a minute, so this needs the BlinkPages team to look: tell the owner their change is saved but " +
+    `has not gone live, and that the BlinkPages team needs to check why it didn't start. ${dont} ` +
+    "It would not start one either if deploys aren't being triggered.";
+}
+
+// Notes on how your local live branch relates to GitHub's. A local commit GitHub lacks is NOT being deployed,
+// whatever this reports — the one way to see "live" while your change is not. Pure.
+export function liveLocalNote(relation, { branch, sha, localSha }) {
+  const mine = short(localSha), theirs = short(sha);
+  if (relation === "included") return `note: GitHub's ${branch} (${theirs}) already contains your local ${branch} (${mine}) — this deploy includes it.`;
+  if (relation === "unpushed") return `note: your local ${branch} (${mine}) has commits GitHub doesn't — they are NOT being deployed. They only go live once pushed, and the live branch takes a push only with the owner's say-so.`;
+  if (relation === "diverged") return `note: your local ${branch} (${mine}) and GitHub's (${theirs}) have diverged — your local-only commits are NOT being deployed.`;
+  return `note: your local ${branch} is at ${mine} and GitHub's at ${theirs} — anything you haven't pushed is not being deployed.`;
+}
+
+// Wait until the live branch's current head is deployed to production; resolve { url, branch, sha, deployment,
+// state }. Throws an Error carrying `exitCode` (EXIT.*) otherwise. Every side effect is injectable for the tests.
+export async function waitForLive({
+  branch, timeoutMs = 600000, localSha = null, marker,
+  gh = ghCli, gitImpl = git, sleepImpl = sleep, now = Date.now,
+  log = (s) => process.stderr.write(s + "\n"),
+} = {}) {
+  const cfg = marker || readTenantMarker().cfg;
+  const gcfg = cfg.github || {};
+  const nwo = gcfg.owner && gcfg.repo ? `${gcfg.owner}/${gcfg.repo}` : repoFromRemote(gitImpl(["remote", "get-url", "origin"]));
+  if (!nwo) {
+    throw fail(EXIT.CANNOT_CHECK, "couldn't tell which GitHub repository this is (the tenant marker has no github " +
+      "owner/repo and the origin remote doesn't name one), so the live deploy can't be checked. Don't push again because of it.");
+  }
+  const cantAsk = (e) => (e && e.exitCode !== undefined ? e : fail(EXIT.CANNOT_CHECK,
+    `couldn't read the live deploy's status from GitHub: ${describeGhError(e)}. That says nothing about whether it ` +
+    "worked — don't push again or make an empty commit because of it. Tell the owner you couldn't confirm it from here."));
+
+  const ref = branch.split("/").map(encodeURIComponent).join("/");
+  const started = now();
+  let sha = null, depId = null, verdict = { state: "waiting" }, ghErrors = 0, lastProgress = started, warnedLocal = false;
+  for (;;) {
+    try {
+      const head = gh(["api", `repos/${nwo}/git/ref/heads/${ref}`, "--jq", ".object.sha"]).trim();
+      if (head && head !== sha) {
+        if (sha) log(`a newer commit (${short(head)}) landed on ${branch} — waiting for its deploy instead`);
+        sha = head;
+        depId = null;
+      }
+      if (localSha && !warnedLocal && localSha !== sha) {
+        log(liveLocalNote(relateLocal(gh, nwo, sha, localSha), { branch, sha, localSha }));
+        warnedLocal = true;
+      }
+      const dep = newestDeployment(ghJson(gh, ["api", `repos/${nwo}/deployments?sha=${sha}&environment=production&per_page=20`]));
+      if (dep) {
+        depId = dep.id;
+        verdict = deploymentVerdict(ghJson(gh, ["api", `repos/${nwo}/deployments/${dep.id}/statuses?per_page=10`]));
+      } else {
+        verdict = { state: "waiting" };
+      }
+      ghErrors = 0;
+    } catch (e) {
+      if (e.exitCode !== undefined) throw e;
+      if (++ghErrors >= 5) throw cantAsk(e);
+    }
+    if (verdict.state === "success") {
+      log(`live: ${branch} at ${short(sha)} is deployed to production${verdict.url ? ` — ${verdict.url}` : ""}`);
+      return { url: verdict.url || null, branch, sha, deployment: depId, state: "success" };
+    }
+    if (verdict.state === "failure" || verdict.state === "error") {
+      throw Object.assign(fail(EXIT.FAILED, liveFailureMessage({ branch, sha, description: verdict.description })),
+        { reason: ownerReason(verdict.description) });
+    }
+    const elapsed = Math.round((now() - started) / 1000);
+    if (now() - started >= timeoutMs) {
+      // No deployment for this commit: is an earlier one still holding the queue? One best-effort call.
+      let earlier = null;
+      if (verdict.state === "waiting") {
+        try {
+          const last = newestDeployment(ghJson(gh, ["api", `repos/${nwo}/deployments?environment=production&per_page=5`]));
+          if (last) earlier = { sha: last.sha, state: deploymentVerdict(ghJson(gh, ["api", `repos/${nwo}/deployments/${last.id}/statuses?per_page=10`])).state };
+        } catch { /* say "no deploy started" — the conservative reading */ }
+      }
+      throw fail(EXIT.TIMEOUT, liveTimeoutMessage({ branch, sha, verdict, elapsed, earlier }));
+    }
+    if (now() - lastProgress >= PROGRESS_MS) {
+      log(verdict.state === "waiting"
+        ? `waiting for the live deploy of ${short(sha)} to start… (${elapsed}s)`
+        : `live deploy of ${short(sha)} is ${verdict.state}… (${elapsed}s)`);
+      lastProgress = now();
+    }
+    await sleepImpl(POLL_MS);
+  }
+}
+
+// The live branch goes to waitForLive, every other branch to waitForPreview (unchanged). The marker is read once.
+export async function waitForDeploy(opts = {}) {
+  const marker = opts.marker || readTenantMarker().cfg;
+  const live = (marker.github || {}).branch || "main";
+  return opts.branch && opts.branch === live ? waitForLive({ ...opts, marker }) : waitForPreview({ ...opts, marker });
+}
+
 function git(args) {
   try { return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
   catch { return null; }
@@ -378,9 +562,9 @@ async function main() {
   const checkedOut = git(["rev-parse", "--abbrev-ref", "HEAD"]);
   const branch = branchArg || (checkedOut && checkedOut !== "HEAD" ? checkedOut : null);
   const timeoutMs = Math.max(1, Number(arg("--timeout")) || 600) * 1000;
-  const res = await waitForPreview({ branch, timeoutMs, localSha: branch ? git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) : null });
+  const res = await waitForDeploy({ branch, timeoutMs, localSha: branch ? git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) : null });
   if (has("--json")) console.log(JSON.stringify(res, null, 2));
-  else console.log(res.url);
+  else if (res.url) console.log(res.url);
 }
 
 // Resolve both sides to real filesystem paths so this works even if the bundle is reached through a
