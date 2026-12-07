@@ -335,7 +335,9 @@ export function render(r) {
     out.push("");
     out.push(r.lens.needed
       ? `Voice lens: run it once on the changed passages (${r.lens.why.join(", ")}). --json lists them under "passages".`
-      : "Voice lens: not needed (no free-form rules, tone notes or judgement calls for this change).");
+      : r.lens.why.length
+        ? "Voice lens: not needed (this change added no site copy)."
+        : "Voice lens: not needed (no free-form rules, tone notes or judgement calls for this change).");
   }
   return out.join("\n");
 }
