@@ -39,6 +39,10 @@ owner's own notes on their voice and tone, their business, their customers, and 
 published to the site; it exists to make your edits sound like *them*. Use it to match wording, tone, claims,
 and audience. (A file that's still just the empty skeleton? Skip it.)
 
+**After writing site copy, run the Voice check** (`node .blinkpages/voice-check.mjs`), as the methodology's
+**Voice: check, fix, review** says. Read the two Voice files in `reference/` from the live branch: the console
+saves them there, so a draft's copy can be older.
+
 **The owner's own instructions live in `CLAUDE.md`** at the repo root (it imports this file). Follow both;
 where they genuinely conflict on platform mechanics (drafts, previews, publishing, what may be edited), this
 file wins — everything about voice, content, and the site itself is the owner's call.

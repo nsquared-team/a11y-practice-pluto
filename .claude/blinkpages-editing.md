@@ -140,6 +140,84 @@ If yes, the design system grew. If you wrote a one-off, it didn't.
 
 ---
 
+## Voice: check, fix, review
+
+A site's **Voice** is two files the owner edits in the site console under **Design system → Voice** (where their
+console has that view; elsewhere, the files themselves): `reference/voice-and-tone.md` (how they sound, in prose) and `reference/voice-rules.json` (words to use; words
+to avoid, with what to say instead and where a word is allowed; spellings; checks such as no em dashes, no
+exclamation marks, no contractions, headline length and no eyebrow text; and free-form rules). Every change that
+writes or edits words a visitor reads (page copy, headings, buttons, alt text, titles and descriptions, a
+content entry) runs this loop **before it is committed and pushed**. A change with no words in it (an image
+swap, a color, a layout fix) skips it.
+
+The console saves both files **straight to the live branch**, so a draft's copy can be out of date. Always read
+them from the live branch (`main`, unless `github.branch` in `.migrate-to-astro/tenant.*.json` names another),
+never from your checkout. They are the owner's: never edit them to get past a check. If a rule looks wrong for
+the request, say so in the report.
+
+1. **Before writing, read the Voice from the live branch**, and note where your change starts:
+
+   ```bash
+   git fetch origin
+   git show origin/main:reference/voice-and-tone.md   # tone, in prose ("does not exist": none yet)
+   git show origin/main:reference/voice-rules.json    # the rules ("does not exist": none yet)
+   git rev-parse HEAD                                  # note it: your change starts here (step 4's --base)
+   ```
+
+   Write to them from the first draft. Use the words to use. Keep clear of the words to avoid: `instead` is
+   the owner's preferred word, `when` says where the word is fine, and `except` lists the pages and phrases
+   where it's allowed. Spell names the way `writeAs` says, and follow every check and free-form rule. In the
+   tone file, HTML comments are prompts, not the owner's words; a section with only a comment says nothing.
+2. **Make the change.**
+3. **Build** when a file that carries words changed: `npm run build`. Otherwise skip it; the check then reads
+   your source changes instead of the built pages.
+4. **Check, and fix what breaks a rule:**
+
+   ```bash
+   node .blinkpages/voice-check.mjs --base <the commit from step 1>
+   ```
+
+   It reads the rules from the live branch and checks only the words your change added: uncommitted work
+   counts, and the page's older words never do. **Breaks a rule** is mechanical: fix every one (the suggested
+   word, when it reads well), build again if you built, and re-run it. **Two fix rounds at most**; what still
+   breaks after that is reported, not chased. **Needs a judgement call** goes to step 5. Exit `0`: nothing
+   breaks a rule. `1`: something does. `2`: it couldn't check (say so in the report). A site with no rules, or a
+   rules file with a mistake in it, exits `0`: Voice never blocks a change. `--json` gives the same result for a
+   script, with the changed `passages`.
+   **Never rewrite the owner's own words**, whether quoted in their request (a headline they dictated, a
+   phrase in quotes) or in a document they asked you to import (conversion is not editing). Leave them as
+   they are and report them.
+5. **Run the voice lens once**, and only when the check's last line says to: the site has free-form rules or
+   tone notes, or a match needs a judgement call. Give a subagent the brief in
+   `.claude/skills/blinkpages/voice-lens.md` (the same file is in `.agents/skills/blinkpages/`) with the
+   free-form rules, the tone notes, the judgement calls and the changed passages with their pages
+   (`voice-check.mjs --json`: `lens.rules`, `review`, `passages`). With no subagent, do it yourself as a
+   separate pass that reads only those inputs. It answers `fine`, `fix` or `unsure` for each passage and rule.
+   It is a model call, so it runs once per change, never per round.
+6. **Fix what the lens marks `fix`**, unless they are the owner's own words. Then run `voice-check.mjs` once
+   more, so a fix never adds a new break. What it finds now is reported, not chased.
+7. **Report what remains; never hide it.** That means the breaks left, and why (the owner's own words, or still
+   there after two rounds); every judgement call, with what the lens said; and everything the lens was `unsure`
+   of.
+   - **On a draft:** a `## Voice` section in its PR body: in the `body` when you open the PR, or, on a PR that
+     exists, replace the section if there is one, else add it at the end. Work on the body in a file outside the
+     repo (`mktemp -d`):
+
+     ```bash
+     gh api repos/<owner>/<repo>/pulls/<n> --jq '.body // ""' > <tmp>/body.md   # then write its ## Voice section
+     gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<tmp>/body.md
+     ```
+
+     When nothing is left, one line is enough: "Checked against your Voice rules: nothing to look at."
+   - **No PR** (a change on the live branch, or no `gh`): put it in the commit message body
+     (`git commit -m "blinkpages-ai: …" -m "Voice: …"`).
+   - **A queued job** also puts one line in its job note when its wrapper has one (the operator's
+     `job.mjs note`). The site's own queue has no note, so the `/blinkpages` recap says it.
+   - Tell the owner in plain words, e.g. *"Two headlines are longer than your Voice rules allow, because you
+     asked for that wording."*
+
+---
+
 ## Draft by default — protect the live site
 
 The live branch (`main`) is what visitors see. **Protect it.** Every change lands as a **draft** the owner can
@@ -418,12 +496,14 @@ the tables, the reference material), not the interactivity; if the artifact is a
 stop and ask what the owner wants the page to say (working the tenant queue: strand the job on that question).
 
 **Drafting from a brief** (no document, or a brief on top of an import): write in the site's voice — read the
-`reference/` folder and the site's `DESIGN.md` (its Overview says what the brand is like) — at the length and structure of the best sibling entries. Facts you don't have are questions, not inventions: leave a `<!-- TODO: … -->` and say
+`reference/` folder (its two Voice files from the live branch: **Voice: check, fix, review**) and the site's
+`DESIGN.md` (its Overview says what the brand is like) — at the length and structure of the best sibling entries. Facts you don't have are questions, not inventions: leave a `<!-- TODO: … -->` and say
 so in the hand-off.
 
 **Finish** with a build (`npm run build`, or `npx astro check`) — a schema error means the frontmatter is wrong,
-never that the schema should be loosened — and one commit: `blinkpages-ai: import "<title>"` or
-`blinkpages-ai: create "<title>"`.
+never that the schema should be loosened — then the Voice check (**Voice: check, fix, review**; an imported
+document's words are the owner's, so report what it finds there rather than rewrite it), and one commit:
+`blinkpages-ai: import "<title>"` or `blinkpages-ai: create "<title>"`.
 
 ---
 

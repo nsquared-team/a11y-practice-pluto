@@ -59,7 +59,8 @@ its steps 2–4 and 6, unchanged.
 1. **Check out the target branch.** `git fetch origin && git checkout <targetBranch> && git pull --ff-only`.
    It's the console's fresh draft (its PR is already open) — commit there; never re-route a content job to
    another branch. If the branch is gone (the owner discarded the draft before you got here), set `failed` with
-   `--error "draft was discarded — nothing to write"` and take the next job.
+   `--error "draft was discarded — nothing to write"` and take the next job. Note `git rev-parse HEAD`: the
+   Voice check in step 6 counts only what you add after it.
 2. **Learn the collection.** Read `src/content.config.ts` (or `src/content/config.ts`) for the collection's
    schema, then open one or two **sibling entries** in `entry.dir` — they show the frontmatter keys actually
    used, the date format, how images are referenced, and the body conventions (MD vs MDX, components, callouts).
@@ -106,7 +107,9 @@ its steps 2–4 and 6, unchanged.
    queue**, step 5; full rule: `.claude/blinkpages-editing.md` → **Image scope**) — the site may already have the
    picture, including in the media bucket where `ls` cannot see it.
 5. **Draft the body (when the prompt carries a brief).** Write it in the site's voice: read `reference/`
-   (voice-and-tone, about-the-company, customers-and-personas), the site's design spec (`DESIGN.md` at the repo
+   (voice-and-tone, about-the-company, customers-and-personas; the two Voice files, `voice-and-tone.md` and
+   `voice-rules.json`, from the live branch, as `.claude/blinkpages-editing.md` → **Voice: check, fix, review**
+   says, because the draft's copies can be older), the site's design spec (`DESIGN.md` at the repo
    root; its Overview says what the brand is like; some sites also keep a `brand.astro` page), and match the
    length, heading rhythm and tone of the best sibling entries. Brief **and** import → convert first, then apply
    the brief to the converted text (restructure, tighten, add what's asked) rather than writing from scratch.
@@ -114,7 +117,11 @@ its steps 2–4 and 6, unchanged.
    and record it as an assumption; if it doesn't, strand.
 6. **Validate.** `npm run build` (or `npx astro check`, when the site has it) must pass — a schema error here
    means the frontmatter is wrong; fix the entry, never loosen the schema. Confirm the entry was emitted at
-   `entry.url` under `dist/`.
+   `entry.url` under `dist/`. Then run the Voice loop on it (`.claude/blinkpages-editing.md` → **Voice: check,
+   fix, review**: `node .blinkpages/voice-check.mjs --base <the commit from step 1>`, fixes, the lens when the
+   check says so). An imported document's words are the owner's: report what the check finds in them, never
+   rewrite them. Words you drafted from the brief are yours to fix. What remains goes in the `## Voice`
+   section of the draft's PR body (the console opened that PR) and in your recap.
 7. **Commit and push, then report.** One commit, the entry plus the images you added:
 
    ```bash

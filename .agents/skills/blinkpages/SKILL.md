@@ -18,8 +18,8 @@ desktop app), or just say *"work my queue"*. If a slash spelling answers "Unreco
 `$blinkpages`.
 
 This is a **one-shot, non-interactive queue drainer**. It works every job the owner queued (in-page **"Edit
-with AI"** requests, the admin console's **"New <type> with AI"** and import-from-a-link jobs) start to finish,
-never stopping to ask, then reports. That is its whole scope: it takes no arguments, and `--auto` changes
+with AI"** requests, the admin console's **"New <type> with AI"** and import-from-a-link jobs) start to finish
+without asking, then reports. That is its whole scope: it takes no arguments, and `--auto` changes
 nothing. A change described in the invoking message is not a queue job: it is an ordinary request that needs
 no command, so handle it as one.
 
@@ -31,7 +31,7 @@ BlinkPages secret), pushes with **your** git identity, and runs at the model and
 - **One site.** `ls .migrate-to-astro/tenant.*.json` must match exactly one file: read `tenantId` and
   `github.writableRoots` from it (absent → `["public/", "src/"]`). Zero or several → stop: this is not the
   root of one BlinkPages site; `cd` into it and re-run. You clone nothing and need no token.
-- **The craft.** Read `.claude/blinkpages-editing.md` (plain Markdown, any tool can open it) before the first
+- **The craft.** Read `.claude/blinkpages-editing.md` (plain Markdown) before the first
   job. Every change follows it, and nothing loads it for you.
 - **Network.** `node .blinkpages/queue.mjs` talks to this site over HTTPS and caches its login in
   `~/.config/blinkpages/`. In a sandbox (Codex by default: network off, writes limited to the workspace),
@@ -64,7 +64,7 @@ a BlinkPages setting) is `failed`, saying what to do instead.
    ```
 
    It prints a one-click link: the owner opens it, checks the code and clicks **Approve** (nothing to paste
-   back). The login lasts **24 hours**, so this comes round about once a day: normal, not a fault. Empty →
+   back). The login lasts **24 hours**: a daily approval is normal, not a fault. Empty →
    say so and stop; never invent work. Route each pending row by its tag: none → a page edit (steps 2–6);
    `✎ CONTENT` → **Content jobs**; `⟂ MERGE-CONFLICT` → **Update-from-the-live-site jobs** (both below; they
    claim, start and report the same way).
@@ -90,11 +90,11 @@ a BlinkPages setting) is `failed`, saying what to do instead.
 5. **Make the change** per `.claude/blinkpages-editing.md`, inside `writableRoots`, one concern per commit
    (`blinkpages-ai: <what changed>`), placing the pulled images. Before adding any image, check what the site
    has: `node .blinkpages/queue.mjs media --q <term>` (`--kind image|video|audio|doc`, `--all` for everything).
-   `ls` misses bucket-only files, which have no local copy:
-   reference them by their `/assets/media/…` path, never `import` one. **Never commit `.precision-images/` or
-   `.precision-source/`.** A queued "give me three versions" builds sibling drafts (the methodology's
-   **Multiple options**) and reports `done` once, on this job, with the first option's commit. A form job
-   follows `.claude/blinkpages-forms.md`: a BlinkForm unless the owner named a vendor.
+   `ls` misses bucket-only files (no local copy): reference them by their `/assets/media/…` path, never
+   `import` one. **Never commit `.precision-images/` or `.precision-source/`.** A queued "give me three
+   versions" builds sibling drafts (the methodology's **Multiple options**) and reports `done` once, on this
+   job, with the first option's commit. A form job follows `.claude/blinkpages-forms.md`: a BlinkForm unless
+   the owner named a vendor. New copy gets the methodology's **Voice: check, fix, review** before the push.
 6. **Push and report.**
 
    ```bash
@@ -107,8 +107,8 @@ a BlinkPages setting) is `failed`, saying what to do instead.
    The owner reads `error` on the in-page card: write it for them. Then take the next job.
 7. **Recap**, once the queue is done, in the owner's words (draft, preview, publish; never branch, commit,
    PR): each job done, done on an assumption (say which), stranded (the question, and where it waits) or
-   failed. Hand over a preview link only after `node .blinkpages/wait-deploy.mjs <branch>` prints it (run it
-   per pushed draft now). Exit **1** = the build failed: fix, push, re-run; no link. **2** = still building:
+   failed. Hand over a preview link only after `node .blinkpages/wait-deploy.mjs <branch>` prints it (per pushed
+   draft, now). Exit **1** = the build failed: fix, push, re-run; no link. **2** = still building:
    say it is on its way, re-run before linking. **3** = couldn't ask GitHub (no `gh`, not signed in, the API
    refused): never open a PR because of it; use the header check it prints (302 = up; never read the page,
    it's behind the login). **4** = no open PR on that branch: open one, re-run. Never publish. A job on the
