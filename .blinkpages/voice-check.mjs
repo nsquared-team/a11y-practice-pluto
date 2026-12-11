@@ -28,13 +28,25 @@
 // Exit: 0 nothing breaks a rule (judgement calls may remain) · 1 something breaks a rule · 2 couldn't check
 // (not a git repo, a bad --base). No rules, or a broken rules file, is 0: Voice never blocks a job.
 // No dependencies. No network: it reads local git only, so `git fetch origin` first for fresh rules.
+//
+// Editing the rules file itself (when the owner asks the AI to change their Voice). These two read the
+// WORKING TREE's reference/voice-rules.json (or --file), never the live branch's:
+//   node .blinkpages/voice-check.mjs --format-rules [--file <path>] [--json]
+//     rewrites the file in the form the console saves (serializeRules), so a hand edit reads like a console
+//     save. Exit 0 rewritten, or already in that form · 1 the file has a problem: nothing written · 2 couldn't
+//     read or write it. Entries the checker can't use (an empty word, a bad headline length) are dropped,
+//     and the output names each one.
+//   node .blinkpages/voice-check.mjs --validate-rules [--file <path>] [--json]
+//     Exit 0 no file, or it reads with no mistakes and is byte for byte the form the console saves · 1 it has
+//     a problem, or it reads but isn't in that form (run --format-rules) · 2 couldn't read it.
+// A rules change takes effect once the draft is published: every check reads the live branch's rules.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, realpathSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, extname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  parseRules, isEmptyRules, segmentsFromHtml, segmentsFromSource, checkSegments, introduced, formatFindings,
+  parseRules, serializeRules, isEmptyRules, segmentsFromHtml, segmentsFromSource, checkSegments, introduced, formatFindings,
   toneSections, foldText, VOICE_RULES_PATH, VOICE_TONE_PATH, CHECKER_VERSION,
 } from "./voice-rules.mjs";
 
@@ -344,25 +356,102 @@ export function render(r) {
 
 export const exitCodeOf = (r) => (r.status === "cannot-check" ? EXIT.CANNOT_CHECK : r.breaks.length ? EXIT.BREAKS : EXIT.CLEAN);
 
-const KNOWN = new Set(["--base", "--dist", "--json", "--rules"]);
-const VALUE = new Set(["--base", "--dist", "--rules"]);
+// --- the rules file itself: --validate-rules and --format-rules ------------------------------------------
+// For an AI that edits reference/voice-rules.json because the owner asked. It reads the WORKING TREE's copy
+// (or --file), never origin/<live>: what is checked is the edit about to be committed. The form the console
+// saves is serializeRules of what parseRules reads, as the editor's planVoiceSave writes it.
+const FORMAT_CMD = "node .blinkpages/voice-check.mjs --format-rules";
+const TAKES_EFFECT = "a Voice change takes effect once the draft is published: every check reads the live branch's rules";
+
+export function rulesFileCheck({ cwd: cwdIn = process.cwd(), file = null, write = false } = {}) {
+  const cwd = realpathSync(cwdIn);
+  const top = (() => { try { return execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return null; } })();
+  const path = file ? resolve(cwd, file) : join(top || cwd, VOICE_RULES_PATH);
+  const shown = file || VOICE_RULES_PATH;
+  const result = { action: write ? "format-rules" : "validate-rules", status: null, file: shown, checker: CHECKER_VERSION, errors: [], dropped: [], changed: false, message: null, notes: [] };
+  if (!existsSync(path)) return { ...result, status: "absent", message: `${shown} doesn't exist: no Voice rules to ${write ? "format" : "check"}.` };
+  let text;
+  try {
+    if (!statSync(path).isFile()) throw new Error("it isn't a file");
+    text = readFileSync(path, "utf8");
+  } catch (e) { return { ...result, status: "cannot-check", message: `Couldn't read ${shown}: ${(e && e.message) || e}` }; }
+
+  const parsed = parseRules(text);
+  if (parsed.error) result.errors.push(parsed.error.message);
+  else if (text.trim()) {
+    const obj = JSON.parse(text); // parseRules has just read it
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) result.errors.push("it isn't laid out the way the console saves it (the whole file is one { … } block of rules)");
+  }
+  if (result.errors.length) {
+    return { ...result, status: "problem",
+      message: `${shown} has a problem: ${result.errors.join("; ")}. ${write ? "Nothing was written. " : ""}Fix it, keeping the file one { … } block as the console saves it, then run this again.` };
+  }
+  // Entries the checker can't use (an empty word, a headline length out of range): the form the console
+  // saves leaves them out, so formatting drops them. Named, so nothing goes silently.
+  result.dropped = parsed.warnings;
+  const canonical = serializeRules(parsed.rules);
+  const ok = () => (file ? [] : [TAKES_EFFECT]);
+  if (!write) {
+    if (canonical === text) return { ...result, status: "valid", notes: ok(), message: `${shown} reads with no mistakes, in the form the console saves.` };
+    return { ...result, status: "not-canonical",
+      message: `${shown} reads, but isn't in the form the console saves. Run ${FORMAT_CMD}${file ? ` --file ${file}` : ""}, then this again.` };
+  }
+  if (canonical === text) return { ...result, status: "formatted", notes: ok(), message: `${shown} is already in the form the console saves: nothing to change.` };
+  try { writeFileSync(path, canonical); }
+  catch (e) { return { ...result, status: "cannot-check", message: `Couldn't write ${shown}: ${(e && e.message) || e}` }; }
+  return { ...result, status: "formatted", changed: true, notes: ok(), message: `Rewrote ${shown} in the form the console saves.` };
+}
+
+export function renderRulesFile(r) {
+  const out = [`Voice rules (${r.checker}): ${r.message}`];
+  if (r.dropped.length) {
+    out.push(r.action === "format-rules" && r.changed ? "Left out, because the checker can't use them:" : "Formatting would leave out, because the checker can't use them:");
+    for (const d of r.dropped) out.push(`  - ${d}`);
+  }
+  for (const n of r.notes) out.push(`note: ${n}`);
+  return out.join("\n");
+}
+
+export const rulesExitCodeOf = (r) =>
+  r.status === "cannot-check" ? EXIT.CANNOT_CHECK : r.status === "problem" || r.status === "not-canonical" ? EXIT.BREAKS : EXIT.CLEAN;
+
+const USAGE = "Usage: node .blinkpages/voice-check.mjs [--base <sha>] [--dist <dir>] [--json] [--rules <file>], " +
+  "or node .blinkpages/voice-check.mjs --validate-rules|--format-rules [--file <path>] [--json]";
+const KNOWN = new Set(["--base", "--dist", "--json", "--rules", "--validate-rules", "--format-rules", "--file"]);
+const VALUE = new Set(["--base", "--dist", "--rules", "--file"]);
+const ACTIONS = { "--validate-rules": "validate-rules", "--format-rules": "format-rules" };
 export function parseArgs(argv) {
-  const opts = { base: null, dist: null, rules: null, json: false };
+  const opts = { base: null, dist: null, rules: null, json: false, action: null, file: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (!KNOWN.has(a)) return { error: `Unknown argument: ${a}. Usage: node .blinkpages/voice-check.mjs [--base <sha>] [--dist <dir>] [--json] [--rules <file>]` };
+    if (!KNOWN.has(a)) return { error: `Unknown argument: ${a}. ${USAGE}` };
     if (a === "--json") { opts.json = true; continue; }
+    if (ACTIONS[a]) {
+      if (opts.action && opts.action !== ACTIONS[a]) return { error: "--validate-rules and --format-rules don't go together: format first, then validate" };
+      opts.action = ACTIONS[a];
+      continue;
+    }
     const v = argv[i + 1];
     if (v === undefined || (VALUE.has(a) && v.startsWith("--"))) return { error: `${a} needs a value` };
     opts[a.slice(2)] = v;
     i++;
   }
+  if (opts.action && (opts.base || opts.dist || opts.rules)) {
+    return { error: `--${opts.action} reads only the working tree's rules file: --base, --dist and --rules don't go with it (--file <path> names another file)` };
+  }
+  if (opts.file && !opts.action) return { error: "--file goes with --validate-rules or --format-rules (to check copy against another rules file, use --rules)" };
   return opts;
 }
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.error) { process.stderr.write(opts.error + "\n"); process.exit(EXIT.CANNOT_CHECK); }
+  if (opts.action) {
+    const f = rulesFileCheck({ file: opts.file, write: opts.action === "format-rules" });
+    process.stdout.write((opts.json ? JSON.stringify(f, null, 2) : renderRulesFile(f)) + "\n");
+    process.exitCode = rulesExitCodeOf(f);
+    return;
+  }
   const r = voiceCheck({ base: opts.base, dist: opts.dist, rules: opts.rules });
   process.stdout.write((opts.json ? JSON.stringify(r, null, 2) : render(r)) + "\n");
   process.exitCode = exitCodeOf(r);
