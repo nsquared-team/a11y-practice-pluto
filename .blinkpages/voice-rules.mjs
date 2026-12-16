@@ -16,14 +16,21 @@
 //
 // SEVERITY. "breaks" is mechanical and certain. "review" is a match a person (or the AI lens) has to judge:
 // an avoid or spelling rule that carries an "allowed when" note, and every eyebrow candidate.
+//
+// ALLOWED HERE. `allow` holds the sentences the owner said are right as they are, each for one rule:
+// { rule: "avoid" | "writeAs" | a check's key, word (for the first two), text }. An entry covers a match only
+// when the sentence around it (passageOf) IS that text, wherever it appears, so allowing a one-word heading
+// ("Unlock") never switches the word's rule off. `except.text` on an avoid rule is the older, looser form, kept
+// for files written by hand: any passage that contains the snippet. A checker from before `allow` keeps the key
+// and ignores it.
 
 export const VOICE_RULES_PATH = "reference/voice-rules.json";
 export const VOICE_TONE_PATH = "reference/voice-and-tone.md";
-export const CHECKER_VERSION = "voice-rules/1";
+export const CHECKER_VERSION = "voice-rules/2"; // 2: `allow`
 export const MAX_RULES_BYTES = 65536;
 export const RULES_NOTE = "Managed in your site console under Design system → Voice. The AI reads this file before it writes, and checks its work against it.";
 
-const CAPS = { use: 200, avoid: 500, writeAs: 200, rules: 50, exceptPages: 50, exceptText: 50, also: 20 };
+const CAPS = { use: 200, avoid: 500, writeAs: 200, rules: 50, exceptPages: 50, exceptText: 50, also: 20, allow: 300 };
 const LEN = { term: 80, note: 200, phrase: 80, instead: 80, when: 200, page: 200, text: 300, form: 60, rule: 300 };
 export const CHECK_KEYS = ["emDash", "exclamation", "contractions", "headlineMaxWords", "noEyebrow"];
 
@@ -62,7 +69,7 @@ export const SUGGESTED = Object.freeze({
 // The rules file
 
 export function emptyRules() {
-  return { use: [], avoid: [], writeAs: [], checks: {}, rules: [], extra: {} };
+  return { use: [], avoid: [], writeAs: [], checks: {}, rules: [], allow: [], extra: {} };
 }
 
 export const isEmptyRules = (r) =>
@@ -143,8 +150,22 @@ export function normalizeRules(obj) {
     } else warnings.push("The headline length check needs a whole number of words from 1 to 40, so it was skipped.");
   }
   rules.rules = strList(obj.rules, CAPS.rules, LEN.rule);
+  // An entry for a word no longer on its list is dropped: it can't cover anything, and the word may come back
+  // meaning something else. One for a check stays while the check is off.
+  const had = new Set();
+  for (const e of Array.isArray(obj.allow) ? obj.allow : []) {
+    const rule = str(e && e.rule, 40), word = str(e && e.word, LEN.phrase), text = str(e && e.text, LEN.text);
+    const list = rule === "avoid" ? rules.avoid.map((a) => a.phrase) : rule === "writeAs" ? rules.writeAs.map((w) => w.form) : null;
+    const on = list ? list.find((x) => x.toLowerCase() === word.toLowerCase()) : CHECK_KEYS.includes(rule) ? "" : undefined;
+    if (!text || on === undefined) continue;
+    const key = allowKey(rule, on, text);
+    if (had.has(key)) continue;
+    had.add(key);
+    rules.allow.push({ rule, ...(on ? { word: on } : {}), text });
+    if (rules.allow.length >= CAPS.allow) break;
+  }
   for (const [k, v] of Object.entries(obj)) {
-    if (!["$note", "v", "use", "avoid", "writeAs", "checks", "rules"].includes(k)) rules.extra[k] = v;
+    if (!["$note", "v", "use", "avoid", "writeAs", "checks", "rules", "allow"].includes(k)) rules.extra[k] = v;
   }
   return { rules, warnings };
 }
@@ -196,7 +217,8 @@ export function serializeRules(input) {
   for (const k of CHECK_KEYS) if (rules.checks[k]) checks[k] = rules.checks[k];
   const extraKeys = Object.keys(rules.extra);
   lines.push(`  "checks": ${JSON.stringify(checks)},`);
-  list("rules", rules.rules, !extraKeys.length);
+  list("rules", rules.rules, !rules.allow.length && !extraKeys.length);
+  if (rules.allow.length) list("allow", rules.allow, !extraKeys.length); // only when there is one, so an older file reads back as it was
   extraKeys.forEach((k, i) => lines.push(`  ${JSON.stringify(k)}: ${JSON.stringify(rules.extra[k])}${i < extraKeys.length - 1 ? "," : ""}`));
   lines.push("}");
   return lines.join("\n") + "\n";
@@ -409,6 +431,26 @@ function covered(text, at, len, snippets) {
   }
   return false;
 }
+const allowKey = (rule, word, text) => [rule, (word || "").toLowerCase(), fold(text)].join("\u0000");
+
+// The passage a finding sits in, as "Allow here" records it and the check compares it: the sentence around the
+// match, or the whole text for a rule about the whole text (a headline's length, an eyebrow). Never longer than
+// an `allow` entry may hold: a longer sentence is cut to whole words around the match, always the same way.
+export function passageOf(kind, text, at = 0, len = 0) {
+  if (kind === "headlineMaxWords" || kind === "noEyebrow") return text.slice(0, LEN.text).trim();
+  let a = 0, b = text.length;
+  for (const m of text.matchAll(/[.!?…]+["”’)\]]*(?=\s|$)/g)) {
+    const e = m.index + m[0].length;
+    if (e <= at) { a = e; continue; }
+    if (e >= at + len) { b = e; break; }
+  }
+  if (b - a > LEN.text) {
+    const half = Math.max(0, Math.floor((LEN.text - len) / 2));
+    if (at - half > a) { const sp = text.indexOf(" ", at - half); a = sp === -1 || sp > at ? at : sp; }
+    if (at + len + half < b) { const sp = text.lastIndexOf(" ", at + len + half); b = sp < at + len ? at + len : sp; }
+  }
+  return text.slice(a, b).trim().slice(0, LEN.text);
+}
 const context = (text, at, len) => {
   const a = Math.max(0, at - 40), b = Math.min(text.length, at + len + 40);
   return (a > 0 ? "…" : "") + text.slice(a, b) + (b < text.length ? "…" : "");
@@ -436,10 +478,15 @@ export function checkSegments(rules, segments) {
   // Longest form first, so "Veteran's" claims its match before "Veteran" does.
   const writeAs = rules.writeAs.map((w) => ({ w, forms: [w.form, ...(w.also || [])].sort((a, b) => b.length - a.length).map((f) => ({ f, re: phraseRe(f) })), id: ruleId("writeAs", w.form.toLowerCase()) }));
   const c = rules.checks || {};
+  const allow = new Set((rules.allow || []).map((e) => allowKey(e.rule, e.word, e.text)));
+  const word = (f) => (f.kind === "avoid" || f.kind === "writeAs" ? f.rule : "");
   for (const seg of segments) {
     const base = { role: seg.role, page: seg.page ?? null, source: seg.source ?? null };
     const mine = [];
-    const add = (f, at, len) => mine.push({ ...f, ...base, at, context: context(seg.text, at, len), segment: seg.text });
+    const add = (f, at, len) => {
+      if (allow.size && allow.has(allowKey(f.kind, word(f), passageOf(f.kind, seg.text, at, len)))) return;
+      mine.push({ ...f, ...base, at, context: context(seg.text, at, len), segment: seg.text });
+    };
     checkOne(seg, add);
     out.push(...mine.sort((a, b) => a.at - b.at)); // reading order within a segment (a stable sort keeps ties)
   }
@@ -499,19 +546,43 @@ export const checkText = (rules, text, role = "body") => checkSegments(rules, [{
 // apostrophes folded, whitespace collapsed.
 export const foldText = (s) => fold(squash(decodeEntities(String(s || "").replace(/<[^>]*>/g, " "))));
 
+// Source lines as a reader meets them, to hand to introduced(): each tag gives way to the words in its attributes
+// (an image's description, a component's title="…"), which foldText would drop along with the tag. Attributes that
+// hold no words for anyone (class, href, data-…) are dropped.
+const NOT_COPY = /^(?:class(?:name|:list)?|id|for|href|src|srcset|sizes|media|style|rel|target|type|role|name|property|http-equiv|width|height|loading|decoding|fetchpriority|slot|lang|dir|method|action|viewbox|d|fill|(?:xmlns|stroke|is|client|set|define|transition|on|data-).*|aria-(?!label$|description$|roledescription$|valuetext$|placeholder$).*)$/i;
+export function copyOf(source) {
+  const said = [];
+  const text = String(source || "").replace(/<[a-z!/][^<>]*>/gi, (tag) => {
+    for (const m of tag.matchAll(/([\w:.-]+)\s*=\s*\{?\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`)/g)) if (!NOT_COPY.test(m[1])) said.push(m[2] ?? m[3] ?? m[4]);
+    return "\n";
+  });
+  return said.length ? text + "\n" + said.join("\n") : text;
+}
+
+// The same without its spaces: markup in the source puts one where the page has none ("real—<em>and</em>").
+const tightText = (s) => foldText(s).replace(/\s+/g, "");
+
 // Keep the findings a job INTRODUCED: those whose matched words sit in the lines it added. Problems the
 // page already had never set off a fix. A finding counts when the match with a word of context on each
 // side appears in the added text. Failing that it may count `loose` (the context fell across an
 // unchanged line), but only as many loose ones per rule and match as the added text has occurrences left
-// over after the tight ones, so a word the job added once never drags in the page's older uses of it.
+// over after the tight ones, so a word the job added once never drags in the page's older uses of it. Pass
+// the `rules` too, and the uses inside a sentence they allow are not left over either: those were never
+// findings, so nothing else here could account for them (ADR-0219).
 // A headline counts when any three words of it in a row were added.
-export function introduced(findings, addedText) {
+export function introduced(findings, addedText, rules = null) {
   const added = foldText(addedText);
   if (!added) return [];
+  const addedTight = tightText(addedText);
   const out = [];
   const loose = new Map(); // rule|match → [findings]
   const tight = new Map(); // rule|match → count
-  const occurrences = (needle) => { let n = 0, i = added.indexOf(needle); while (needle && i !== -1) { n++; i = added.indexOf(needle, i + needle.length); } return n; };
+  const occurrences = (needle, text = added) => { let n = 0, i = text.indexOf(needle); while (needle && i !== -1) { n++; i = text.indexOf(needle, i + needle.length); } return n; };
+  const allowed = (f, match) => ((rules && rules.allow) || []).reduce((n, a) => {
+    if (a.rule !== f.kind || (a.word !== undefined && fold(a.word) !== fold(f.rule))) return n;
+    const text = foldText(a.text);
+    return n + occurrences(text) * occurrences(match, text);
+  }, 0);
   for (const f of findings) {
     const seg = f.segment || f.match || "";
     if (f.kind === "headlineMaxWords" || f.kind === "noEyebrow") {
@@ -521,15 +592,17 @@ export function introduced(findings, addedText) {
       if (hit) out.push(f);
       continue;
     }
-    const before = words(seg.slice(0, f.at)).slice(-1).join(" ");
-    const after = words(seg.slice(f.at + f.match.length)).slice(0, 1).join(" ");
-    const near = foldText([before, seg.slice(f.at, f.at + f.match.length), after].filter(Boolean).join(" "));
+    const end = f.at + f.match.length;
+    const before = (seg.slice(Math.max(0, f.at - 80), f.at).match(/\S*[\p{L}\p{N}]\S*(?:\s+[^\s\p{L}\p{N}]+)*\s*$/u) || [""])[0];
+    const after = (seg.slice(end, end + 80).match(/^\s*(?:[^\s\p{L}\p{N}]+\s+)*\S*[\p{L}\p{N}]\S*/u) || [""])[0];
+    const near = tightText(before + seg.slice(f.at, end) + after);
     const key = f.id + "|" + foldText(f.match);
-    if (added.includes(near)) { out.push(f); tight.set(key, (tight.get(key) || 0) + 1); }
+    if (addedTight.includes(near)) { out.push(f); tight.set(key, (tight.get(key) || 0) + 1); }
     else if (added.includes(foldText(f.match))) { if (!loose.has(key)) loose.set(key, []); loose.get(key).push(f); }
   }
   for (const [key, list] of loose) {
-    const left = occurrences(key.slice(key.indexOf("|") + 1)) - (tight.get(key) || 0);
+    const match = key.slice(key.indexOf("|") + 1);
+    const left = occurrences(match) - (tight.get(key) || 0) - allowed(list[0], match);
     for (const f of list.slice(0, Math.max(0, left))) out.push({ ...f, loose: true });
   }
   return out;

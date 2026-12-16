@@ -204,7 +204,8 @@ section).
 
    Write to them from the first draft. Use the words to use. Keep clear of the words to avoid: `instead` is
    the owner's preferred word, `when` says where the word is fine, and `except` lists the pages and phrases
-   where it's allowed. Spell names the way `writeAs` says, and follow every check and free-form rule. In the
+   where it's allowed. `allow` holds single sentences the owner has said are right as they stand, each for one
+   rule: leave them as they are. Spell names the way `writeAs` says, and follow every check and free-form rule. In the
    tone file, HTML comments are prompts, not the owner's words; a section with only a comment says nothing.
 2. **Make the change.**
 3. **Build** when a file that carries words changed: `npm run build`. Otherwise skip it; the check then reads

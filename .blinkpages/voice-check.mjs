@@ -47,7 +47,7 @@ import { join, relative, resolve, extname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   parseRules, serializeRules, isEmptyRules, segmentsFromHtml, segmentsFromSource, checkSegments, introduced, formatFindings,
-  toneSections, foldText, VOICE_RULES_PATH, VOICE_TONE_PATH, CHECKER_VERSION,
+  toneSections, foldText, copyOf, VOICE_RULES_PATH, VOICE_TONE_PATH, CHECKER_VERSION,
 } from "./voice-rules.mjs";
 
 export const EXIT = { CLEAN: 0, BREAKS: 1, CANNOT_CHECK: 2 };
@@ -78,18 +78,20 @@ export function isCopyPath(path, { extraDirs = [] } = {}) {
 
 // The added lines of `git diff --unified=0`, per file. A "+" line inside a hunk is content, whatever it starts
 // with; the "+++ b/<path>" header only ever comes before the first hunk.
-export function parseAddedLines(diff) {
+export function parseAddedLines(diff, sign = "+") {
   const files = new Map();
   let path = null, inHunk = false;
   for (const line of String(diff).split("\n")) {
     if (line.startsWith("diff --git ")) { path = null; inHunk = false; continue; }
-    if (!inHunk && line.startsWith("+++ ")) {
+    // A removed file has no new name, and its old one is all `sign` "-" needs.
+    const name = !inHunk && (sign === "-" && line.startsWith("--- ") ? /^a\// : line.startsWith("+++ ") ? /^b\// : null);
+    if (name) {
       const p = line.slice(4).replace(/^"(.*)"$/, "$1");
-      path = p === "/dev/null" ? null : p.replace(/^b\//, "");
+      if (p !== "/dev/null") path = p.replace(name, "");
       continue;
     }
     if (line.startsWith("@@")) { inHunk = true; continue; }
-    if (inHunk && path && line.startsWith("+")) {
+    if (inHunk && path && line.startsWith(sign)) {
       if (!files.has(path)) files.set(path, []);
       files.get(path).push(line.slice(1));
     }
@@ -186,7 +188,8 @@ export function resolveBase(root, live, baseOpt, git = makeGit(root)) {
   return { error: "this repository has no commits to compare with" };
 }
 
-// The added lines of every copy-carrying file since `base`, uncommitted and untracked work included.
+// The added lines of every copy-carrying file since `base`, uncommitted and untracked work included, and the lines
+// the same diff removed (`removed`): an edited line is in both, whole, with the words it already had.
 export function addedLines(root, base, { extraDirs = [], git = makeGit(root) } = {}) {
   // Prefixes pinned: diff.noprefix or diff.mnemonicPrefix in someone's git config would change "+++ b/".
   const diff = git(["-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", base, "--"]);
@@ -202,7 +205,8 @@ export function addedLines(root, base, { extraDirs = [], git = makeGit(root) } =
       if (!text.includes("\0")) files.set(p, text.split("\n"));
     } catch { /* gone or unreadable: not this check's business */ }
   }
-  return { files };
+  const removed = new Map([...parseAddedLines(diff, "-")].filter(([p]) => isCopyPath(p, { extraDirs })));
+  return { files, removed };
 }
 
 function htmlFiles(distDir) {
@@ -255,6 +259,16 @@ function passagesOf(segments, keep) {
   return [...by.values()];
 }
 
+// Words that were on the lines the change edited are the page's, not the job's: taking a link out of a paragraph shows
+// the whole paragraph as added. A finding the removed lines hold just the same is dropped; a headline only when it was
+// there whole, since a job that made one longer did break the rule.
+function notThereBefore(findings, removedText) {
+  if (!foldText(removedText)) return findings;
+  const was = foldText(removedText);
+  const had = new Set(introduced(findings, removedText).filter((f) => !f.loose));
+  return findings.filter((f) => (f.kind === "headlineMaxWords" || f.kind === "noEyebrow" ? !was.includes(foldText(f.segment)) : !had.has(f)));
+}
+
 // The whole check. Returns a result object; render() turns it into text, main() into an exit code.
 export function voiceCheck({ cwd: cwdIn = process.cwd(), base: baseOpt = null, dist = null, rules: rulesFile = null } = {}) {
   const cwd = realpathSync(cwdIn); // git answers with real paths (macOS /var → /private/var): resolve --dist alike
@@ -287,7 +301,8 @@ export function voiceCheck({ cwd: cwdIn = process.cwd(), base: baseOpt = null, d
   result.base = b.label;
   const a = addedLines(root, b.base, { extraDirs, git });
   if (a.error) return { ...result, status: "cannot-check", message: a.error };
-  const addedText = [...a.files.values()].map((l) => l.join("\n")).join("\n");
+  const said = (m) => copyOf([...m.values()].map((l) => l.join("\n")).join("\n"));
+  const addedText = said(a.files), removedText = said(a.removed);
   const anyAdded = !!foldText(addedText);
 
   if (voice.parsed.error) {
@@ -312,13 +327,13 @@ export function voiceCheck({ cwd: cwdIn = process.cwd(), base: baseOpt = null, d
     result.mode = "build";
     result.pages = html.length;
     const segs = html.flatMap((h) => segmentsFromHtml(readFileSync(h.abs, "utf8"), { page: pageForDist(h.rel) }));
-    findings = introduced(checkSegments(rules, segs), addedText);
+    findings = notThereBefore(introduced(checkSegments(rules, segs), addedText, rules), removedText);
     const added = foldText(addedText);
     result.passages = passagesOf(segs, (s) => isChangedSegment(s, added));
   } else {
     result.mode = "source";
     const segs = [...a.files].flatMap(([file, lines]) => segmentsFromSource(lines.join("\n"), { file, page: pageForSource(file) }));
-    findings = checkSegments(rules, segs);
+    findings = notThereBefore(checkSegments(rules, segs), removedText);
     result.passages = passagesOf(segs, () => true);
   }
   const all = collapseAcrossPages(findings);
