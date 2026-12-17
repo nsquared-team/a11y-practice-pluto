@@ -107,8 +107,8 @@ assumption, not a strand. Work this repo cannot do at all (making a page private
    The owner reads `error` on the in-page card: write it for them. Then take the next job.
 7. **Recap**, once the queue is done, in the owner's words (draft, preview, publish; never branch, commit,
    PR): each job done, done on an assumption (say which), stranded (the question, and where it waits) or
-   failed. Hand over a preview link only after `node .blinkpages/wait-deploy.mjs <branch>` prints it (per pushed
-   draft, now). Exit **1** = the build failed: fix, push, re-run; no link. **2** = still building: say it is on
+   failed. End with the preview links, one per line, each only after `node .blinkpages/wait-deploy.mjs <branch>`
+   prints it (per pushed draft, now). Exit **1** = the build failed: fix, push, re-run; no link. **2** = still building: say it is on
    its way, re-run before linking. **3** = couldn't ask GitHub: never open a PR because of it; use the header
    check it prints (302 = up; never read the page, it's behind the login). **4** = no open PR on that branch:
    open one, re-run. Never publish. A job on the live branch has no preview: run it on that branch, and call

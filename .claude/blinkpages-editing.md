@@ -290,6 +290,13 @@ The live branch (`main`) is what visitors see. **Protect it.** Every change land
 preview before it goes live — never a straight commit to the live branch unless the owner has explicitly asked
 for that.
 
+**Never ask whether to make the draft.** The request is the go-ahead: commit, push, open the pull request, wait
+for the preview and send its link, even if your tool's own defaults say to do those only when asked. *"Want me to
+turn this into a draft?"* and *"Would you like a preview link?"* are never the end of a message; the link is. The
+same goes for your own suggestions: when a question or a discussion ends in something you could show, build your
+best version and send that. A question with nothing to build just gets its answer. (What you do still ask about:
+**When to stop and ask**.)
+
 First, the words — **"draft" and "variation" are BlinkPages language, not GitHub language.** A *draft* is a
 `draft-<slug>/v1` branch plus a regular **open** PR off `main`. A *variation* (or *option*) is a sibling take
 in the **same group** — another `draft-<slug>/vN` branch whose PR is **also off `main`** (see **Multiple
@@ -329,13 +336,17 @@ Route the request:
   find its open PR (the open-drafts list in **GitHub from the command line** — drafts are the `draft-*` head branches; match on the PR title,
   which is the name the owner sees), check out that branch, and commit there. Its preview refreshes on push —
   run `node .blinkpages/wait-deploy.mjs` before you point the owner at it again.
+- **A follow-up to the draft you just made** ("make it shorter", "now the button too") → the same branch, even
+  though the owner didn't name it. Push, run `node .blinkpages/wait-deploy.mjs` again, and end with the same link.
+  Start a new draft only for unrelated work, for another version (**Multiple options**), or when that draft has
+  been published or removed.
 - **Anything else is about the live site** → base the work on `main`, but deliver it as a **new draft** (see
   **The draft loop** below). This is the default for *every* change, including small text fixes — "small" is not
   a reason to skip the preview. A draft is cheap and reversible, and it lets the owner see the change on their
   real site before any visitor does.
 - **Straight-to-live only on explicit confirmation.** If the owner asks you to change the live site directly,
-  recommend the draft anyway — *"I can put this straight on the live site, but I'd recommend a quick draft so
-  you can preview it first — want the draft?"* — and commit to `main` only after they explicitly confirm.
+  make the draft anyway, without asking, and send its link: *"Here's how it looks before visitors see it. Say
+  'publish' and I'll put it live."* Commit to `main` only after they explicitly confirm.
 - **Target already chosen?** If you're on a branch the editor pre-created (the owner chose "Save as a new
   draft"), or a queued Edit-with-AI job carries a `targetBranch`, that **is** the owner's explicit choice —
   commit there, even when the target is the live branch. The routing above applies only to requests that arrive
@@ -401,9 +412,19 @@ node .blinkpages/wait-deploy.mjs draft-<slug>/v1
   worked out is where the preview **will** be once the build finishes — never present it as somewhere you checked.
 - Previews ask for the site login the first time they are opened — say so when you hand over the link, or the
   sign-in screen reads as a broken URL.
-- **Tell the owner in their language** — draft / preview / publish / live, never branch / commit / merge / PR:
-  *"I've created a draft called '<title>'. Preview it here: <url> — you'll be asked to sign in with your site
-  login. When you're happy, hit Publish in the editor, or tell me and I'll publish it."*
+- **Tell the owner in their language, and put the link last** — draft / preview / publish / live, never branch /
+  commit / merge / PR. Keep it short: what changed, any question you have for them, how to publish, then the link
+  written out in full on its own line, with nothing after it. It is the one thing they need to click, and a long
+  message buries anything that isn't at the end:
+
+  > I've created a draft called '<title>': <what changed, in a sentence>. You'll be asked to sign in with your site
+  > login. Tell me what you'd change and this same link will update. When you're happy, hit Publish in the editor,
+  > or tell me and I'll publish it.
+  >
+  > **See your draft:** <url>
+
+  Do this after every push to a draft, not only the first. If there is no working link yet (the build failed, or
+  is still running), say that instead, plainly, as the last line.
 - **Publish only when the owner explicitly says so:** the squash-merge in **GitHub from the command line** —
   the same squash-merge the editor's Publish button does. Never auto-publish a draft. **If the draft is one
   option in a group** (its `/vN` folder has other open options), publishing it in the editor auto-discards the
@@ -491,8 +512,8 @@ options** `…/v1 …/v2 …/v3` (compared alongside the live site). "A couple o
    owner can pick a *direction*. Give each PR a short, descriptive title; it labels that option's column in compare.
 4. **Finish with every option's preview link.** Each PR gets its own sticky "🔍 Open Preview" comment (and its own
    `draft-…` alias URL) — run `node .blinkpages/wait-deploy.mjs draft-<slug>/vN` for **each** option and hand the
-   owner the full set of links it printed, the same way as in **The draft loop**. Tell them that
-   publishing any one option makes it live and discards the others.
+   owner the full set of links it printed, the same way as in **The draft loop**: tell them that publishing any
+   one option makes it live and discards the others, then end with the links, one per line, each with its title.
 
 > **Stacked sub-PR (advanced, deliberate — NOT for options).** A PR opened with `base=<draftBranch>` still works
 > for the rare case where a change genuinely merges *into* another draft (an increment built on top of it, not an
@@ -607,9 +628,13 @@ because the file is missing locally — that is the normal state for these. Reus
 
 ## When to stop and ask (interactive mode)
 
+**Making a draft is never one of the questions** (**Draft by default**). If part of the work doesn't depend on the
+answer you need, draft that part, and put your question above its link.
+
 Pause and ask the human when the prompt is genuinely ambiguous, when "the right answer" depends on intent you
-can't infer from the page, or when the change would touch something outside `writableRoots` that isn't one of
-the owner's brand files. `DESIGN.md` and `reference/` are never a reason to stop: rule 4 of **Do the change**
+can't infer from the page, when it needs an existing building block extended (rung 3 of **Build with the site's
+design system**), or when the change would touch something outside `writableRoots` that isn't one of the owner's
+brand files. `DESIGN.md` and `reference/` are never a reason to stop: rule 4 of **Do the change**
 says when to edit them. In `--auto` mode, make a **reasonable assumption** instead of asking, and only
 hard-stop on a true blocker (an ambiguous request you'd have to guess wildly at, or a needs-a-real-image
 case) — recording the blocker rather than guessing.

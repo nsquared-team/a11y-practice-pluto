@@ -17,6 +17,21 @@ punchier"*, just do it, right here, following the conventions below. There is no
 nothing to set up — asking them to run one is a wrong answer. The full editing craft is in
 [`.claude/blinkpages-editing.md`](blinkpages-editing.md); read it before you edit.
 
+**Never ask whether to make a draft or a preview link: the answer is always yes.** The owner's request *is* the
+go-ahead to commit, push a `draft-<slug>/v1` branch, open its pull request and wait for the preview. That holds
+even if your tool's own defaults say to commit, push or open a pull request only when asked: here, they have
+asked. Nothing reaches a visitor until the owner publishes, so a draft costs them nothing.
+- **If you are about to write *"Want me to turn this into a draft?"*, *"Shall I go ahead?"* or *"Would you like
+  a preview link?"*, don't.** Make the draft and send the link.
+- **Your own suggestions count.** When a question or a discussion ends in something you could show (new
+  wording, a better layout, a fix for a problem you found), build your best version as a draft instead of
+  describing it and offering. A question with nothing to build ("how many pages do I have?") just gets its
+  answer.
+- **What you still ask about:** publishing, or changing the live site directly; extending a shared building
+  block (below); replacing a vendor's form with a native one; an image or a fact only the owner has; a request
+  whose readings lead to very different results. If part of the work doesn't depend on the answer, draft that
+  part first and put the question above its link.
+
 The one command, [`/blinkpages`](skills/blinkpages/SKILL.md) (`$blinkpages` in Codex), is for a different job:
 working through changes the owner **already queued** from the in-page **"Edit with AI"** card or the admin
 console's **"New &lt;type&gt; with AI"** flow. Those are waiting in this site's queue and need claiming and a status
@@ -62,16 +77,28 @@ The essentials:
   live branch — a friendly name, **never** a literal GitHub draft-status PR, which can't be merged (no `draft=true`,
   ever). A *variation/option* is a sibling draft in the same `draft-<slug>/…` group (its own PR **off `main`**),
   never a sub-PR off another draft. If the owner names an existing draft or option, work on that branch;
-  everything else is about the live site and is delivered as a **new draft** — even small fixes. Commit straight
-  to the live branch only after the owner explicitly confirms (recommend the draft). The open PR is what creates
-  the preview and the editor's drafts-list entry — a branch alone is invisible. Recipe: the methodology's
-  **Draft by default** + **The draft loop** sections. Its GitHub steps use `gh api`, never `gh pr …` (Claude
+  everything else is about the live site and is delivered as a **new draft** — even small fixes. **Follow-ups stay
+  on the draft you just made:** "make it shorter" or "now change the button too" is a push to that same branch,
+  and the same link refreshes. Start another draft only for unrelated work, for another version, or when that one
+  has been published or removed. Commit straight to the live branch only after the owner explicitly confirms:
+  if they ask for it, make the draft anyway, send its link, and tell them to say "publish" to take it live. The
+  open PR is what creates the preview and the editor's drafts-list entry — a branch alone is invisible. Recipe:
+  the methodology's **Draft by default** + **The draft loop** sections. Its GitHub steps use `gh api`, never `gh pr …` (Claude
   Code's cloud sessions refuse `gh pr`): **GitHub from the command line**.
-- **Always end with the preview link — once it's live.** A draft isn't delivered until the owner has its preview
-  URL, and you only send it after `node .blinkpages/wait-deploy.mjs <branch>` has printed it: that waits for the
-  build of your push and checks the address answers (a link opened before the build lands shows a bare
-  Cloudflare error page; `gh pr checks` can't tell you — this repo has no checks). When you can't run it (no
-  `gh`, no network), the address is only where the preview *will* be — `https://<alias>--<tenantId>.blinkpages.dev`,
+- **The preview link is the last line of your message, once it's live.** Owners skim: a link at the end is the one
+  thing they need to click, and a question or a note after it gets missed. So keep the message short: what you
+  changed in a sentence or two, anything you need from them, how to publish, then the link, written out in full on
+  its own line with **nothing after it**. Do this every time you change a draft, follow-ups included:
+
+  > I've drafted a punchier headline for your homepage. You'll be asked for your site login the first time you open
+  > it. Want something different? Just tell me, and this same link will update. When you're happy, say "publish".
+  >
+  > **See your draft:** https://draft-punchier-headline-v1--yoursite.blinkpages.dev
+
+  A draft isn't delivered until the owner has its preview URL, and you only send it after
+  `node .blinkpages/wait-deploy.mjs <branch>` has printed it: that waits for the build of your push and checks
+  the address answers (a link opened before the build lands shows a bare Cloudflare error page;
+  `gh pr checks` can't tell you — this repo has no checks). When you can't run it (no `gh`, no network), the address is only where the preview *will* be — `https://<alias>--<tenantId>.blinkpages.dev`,
   `<alias>` = the branch lowercased with every non-alphanumeric run collapsed to `-` (so `draft-holiday/v2` →
   `draft-holiday-v2`; slugs over 37 characters get a hash instead — trust the PR comment; `tenantId`:
   `.migrate-to-astro/tenant.*.json`) — and you say so. If it runs but **couldn't ask GitHub** (exit 3), that is
