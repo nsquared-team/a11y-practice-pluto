@@ -167,8 +167,12 @@ The essentials:
   hand-write a form route, and never pick a form service the owner didn't name. Keep a vendor's form only when
   the owner names or pastes one (HubSpot, GoHighLevel, Mailchimp, Typeform, a booking widget…). When they want
   an embedded form styled beyond what the vendor allows, offer in one plain sentence to rebuild it as a native
-  form that still sends each lead to their CRM. **Read [`.claude/blinkpages-forms.md`](blinkpages-forms.md)
-  before writing or changing any form.**
+  form that still sends each lead to their CRM. The same goes for anything about what a form does once
+  someone submits it: who gets the email (or a different inbox per answer), sending each lead to a CRM, a
+  mailing list, Slack, Zapier or a Google Sheet, code that runs on every submission, testing a form or its
+  webhook, and "where do my submissions go?". That is all BlinkForms settings plus, at most, a handler.
+  **Read [`.claude/blinkpages-forms.md`](blinkpages-forms.md) before writing or changing any form, or
+  answering a question about one.**
 
 - **"Make this section private" is a platform setting, not a code change.** BlinkPages can gate a URL prefix
   — everything under `/reference`, say, including its subpages — to a named view audience: exact email
