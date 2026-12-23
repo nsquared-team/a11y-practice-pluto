@@ -313,7 +313,7 @@ the definition:
 
 ```json
 "feeds": [
-  { "id": 1, "addon_slug": "gravityformswebhooks", "is_active": true, "feed_order": 0,
+  { "id": 1, "addon_slug": "webhook", "is_active": true, "feed_order": 0,
     "meta": { "feedName": "Send to GoHighLevel", "requestMethod": "POST", "requestFormat": "json",
               "requestBodyType": "all_fields" },
     "blink": { "requestURLSecret": "FEED_GHL_LEADS" } }
