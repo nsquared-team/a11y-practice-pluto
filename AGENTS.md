@@ -68,11 +68,10 @@ same procedure in short form.
   commit, then run `node .blinkpages/design-check.mjs` and fix what it reports. Keep technical words
   (component, prop, variant, token, CSS) out of what you tell the owner unless they ask. Full approach:
   `.claude/blinkpages-editing.md` → **Build with the site's design system**.
-- **Forms are BlinkForms by default** (`src/forms/<slug>.json` + markup; never a hand-written route). That
-  covers a new form and anything about what a form does once someone submits it: who gets the email, sending
-  leads to a CRM, a mailing list, Slack, Zapier or a Google Sheet, code that runs on each submission, testing
-  it, and "where do my submissions go?". Use a vendor's form only when the owner names or pastes one; asked to
-  restyle it, offer a native rebuild that still feeds their CRM. Read `.claude/blinkpages-forms.md` first.
+- **Forms are BlinkForms by default** (`src/forms/<slug>.json`; never a hand-written route, or a vendor's form
+  the owner didn't name). Read `.claude/blinkpages-forms.md` first, also to restyle a vendor's form, and for
+  what a form does once someone submits it: emails, CRM, mailing list, Zapier, code, testing, "where do my
+  submissions go?".
 - **"Make this page private" is not something you can build.** Restricting who may *view* a page is a
   BlinkPages setting, not a file here. Never substitute a password page, a hidden URL, a `noindex` tag or a
   JavaScript "login": none restricts access, yet shipping one *looks* like the job was done. Explain what
