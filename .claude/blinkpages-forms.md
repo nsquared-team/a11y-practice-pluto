@@ -398,19 +398,28 @@ the reason. Leads are still recorded and emailed in the meantime.
   (same rule: no keys, no raw responses).
 - Work within 10 seconds (25 when the submission has a file). There are no automatic retries, so create
   the record in one call where you can.
-- It never runs on a preview, only on the live site.
+- It runs on a draft too, for real: a submission on the draft's preview calls the CRM. `submission.entry.env` is
+  `"preview"` there and `"production"` on the live site, for a handler that should act differently.
 
 ## Testing a form and its integrations
 
-**On the preview.** A submission made on the draft's preview is recorded but **sends nothing**: no
-email, no webhook, no custom code. It proves the markup, the field names, validation and the thank-you
-message or page. The owner (or you, in the console) finds it under **Forms → the form → Entries** with
-*Include test submissions from previews* ticked. Check that each answer landed under its field: one
-listed under "Other fields the page sent" means the input's `name` doesn't match the field's
-`inputName`. Tell the owner that previews send nothing, so a quiet inbox doesn't worry them.
+**On the draft: it sends for real.** A submission made on the draft's preview emails the form's real
+recipients, posts to its real webhooks and runs its custom code, with the draft's own settings. The page
+says so when somebody starts filling the form in. So before you submit one:
+- **Ask the owner first**, naming who will be emailed and which tools will get the answers.
+- Use obviously made-up details, and one submission rather than several.
+- To check only the markup or the page, don't submit.
 
-**After publishing.** Make one real submission with obviously made-up details, then open that entry in
-the console. Its **Delivery** card lists every email, webhook and custom-code run with what happened:
+The entry is under **Forms → the form → Entries** with *Include test submissions from previews* ticked.
+Its **Delivery** card says what happened to each email, webhook and custom-code run. Check too that each
+answer landed under its field: one listed under "Other fields the page sent" means the input's `name`
+doesn't match the field's `inputName`. Uploaded files aren't kept on a draft, so test those on the live
+site. If every row says the test was only recorded, this site's editor is from before drafts sent
+(December 2026) and the first real test is after publishing. Never count on that: treat every draft as one
+that sends.
+
+**After publishing.** Where the draft wasn't tested, make one submission with obviously made-up details, then
+open that entry in the console. Its **Delivery** card lists every email, webhook and custom-code run with what happened:
 sent, failed (with the reason), not set up yet (*Won't run*, with the reason), or skipped because its
 condition didn't match.
 
@@ -420,15 +429,16 @@ site's current code, once a minute at most: **Try again** after a failure or a d
 up yet, **Send again** (custom code: **Run again**) after one that went. So after fixing a handler or a
 webhook URL, publish the fix and press Try again on the failed row instead of asking someone to submit
 again. The receiver can tell a repeat: a webhook carries the header `X-Blink-Replay: 1`, and a handler
-sees `submission.entry.replay === true`, so it can skip creating a duplicate. A preview's test
-submission can never be sent.
+sees `submission.entry.replay === true`, so it can skip creating a duplicate. A test from a draft has no such
+button: submit the form on the draft again.
 
 **A dry run of a handler.** On a first test, a handler can skip the real call and return
 `{ ok: true, note: "would create a contact for <name>" }`. The note shows on the Delivery card, so the
 owner can check the mapping before anything reaches their CRM. Remove the dry run in the next draft.
 
 **What a webhook receiver can rely on.** Every webhook carries `User-Agent: BlinkPages-Forms/1`,
-`X-Blink-Form: <slug>` and `X-Blink-Entry: <entry id>` (use the entry id to ignore a duplicate). It is
+`X-Blink-Form: <slug>` and `X-Blink-Entry: <entry id>` (use the entry id to ignore a duplicate). One from a
+draft also carries `X-Blink-Test: 1`. It is
 sent once, with a 5-second timeout; any 2xx answer counts as delivered. When the BlinkPages team has set
 the site's `FORMS_WEBHOOK_SECRET`, it is also signed: `X-Blink-Timestamp: <unix seconds>` and
 `X-Blink-Signature: t=<ts>,v1=<hex>`, where `<hex>` is the HMAC-SHA256 of `"<ts>.<raw body>"` with that
