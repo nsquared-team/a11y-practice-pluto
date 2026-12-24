@@ -391,7 +391,7 @@ export async function waitForPreview({
 // GitHub Deployment (environment "production") into this repo for the commit it built, and finishes it with
 // a status whose description is, on failure, a plain-language reason written for the owner. Before this mode
 // existed the script refused the live branch, and an assistant with no way to see a failed production deploy
-// pushed two empty "redeploy" commits and blamed GitHub (cascade-partners.com, 2026-12): every one of those
+// pushed two empty "redeploy" commits and blamed GitHub (2026-12): every one of those
 // rebuilt the same files and failed the same way. The platform alarms the BlinkPages team on every failed
 // production deploy, so the only useful moves are: relay the reason, and never push again to "retry".
 
