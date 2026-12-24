@@ -673,7 +673,7 @@ const LEGACY_AVOID = /^(words and phrases (we|to) avoid|things to avoid|words to
 const LEGACY_USE = /^(words and phrases we (love|use)|words we (love|use)|words to use)/i;
 
 // The list in a prose section: quoted strings if there are any, else one item per bullet, line, comma or
-// semicolon, short ones only (a sentence is advice, not a word). Ported from stealthconsulting's QA gate.
+// semicolon, short ones only (a sentence is advice, not a word). Ported from a tenant's QA gate.
 export function listFromSection(body) {
   if (!body) return [];
   const quoted = [...body.matchAll(/["“]([^"”]{1,60})["”]/g)].map((m) => m[1].trim());

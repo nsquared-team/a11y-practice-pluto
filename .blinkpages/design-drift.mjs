@@ -5,7 +5,7 @@
 //
 // DESIGN.md's front matter restates tokens.css's values, as Google's design.md format requires; this
 // is what keeps the two from drifting. Each entry finds its token by the first of these that
-// tokens.css has (`tokenOf`), so a site keeps its own names (superbloomtalent's --plum, 2026-11-03):
+// tokens.css has (`tokenOf`), so a site keeps its own names (--plum, say):
 //   a comment that starts with the token, `= --x` or `--x` (`plum: "#60032f"  # = --plum. Bands`);
 //   colors.x: --color-x, --x; a name with none (a design.md role such as `primary`) must equal some
 //     color token's value, var() followed (--color-* first, then any token whose value is a color),
@@ -25,7 +25,7 @@
 // Every value is compared with its var() references followed, so `--color-primary: var(--color-accent)`
 // is the accent's color. A color also matches a token that paints the same opaque color in another
 // notation: an rgb()/hsl() at full opacity, with any var() inside it followed, or a bare `h,s%,l%`
-// triplet, the form a Squarespace palette token takes (helloseo.com's --white-hsl: 28.57,100%,95.88%,
+// triplet, the form a Squarespace palette token takes (--white-hsl: 28.57,100%,95.88%,
 // painted as hsla(var(--white-hsl),1)), so `cream: "#fff4ea"  # = --white-hsl` agrees.
 // `undocumented`: --color-* tokens no DESIGN.md color names or aliases (reported, never a failure).
 // `colors`: how many colors the front matter declares. Pure.
@@ -122,7 +122,7 @@ const NAMES = {
   rounded: (n) => [`--radius-${n}`, `--rounded-${n}`, `--${n}-radius`, `--${n}`],
   spacing: (n) => [`--${n}`, `--space-${n}`, `--spacing-${n}`],
   /* the site-first forms (--x-font-size, --type-x-size, --fw-x, --ls-x…) are what the fleet's ports
-     write: go. law sites, soundharborinsurance.com, nsquared.io, theloop.fm (2026-11-15) */
+     write */
   fontSize: (n) => [`--text-${n}`, `--fs-${n}`, `--font-size-${n}`, `--fs-${n}-desktop`, `--type-${n}-size`, `--${n}-font-size`, `--${n}-size`],
   lineHeight: (n) => [`--leading-${n}`, `--text-${n}--line-height`, `--text-${n}-lh`, `--lh-${n}`, `--line-height-${n}`, `--type-${n}-leading`, `--${n}-line-height`, `--${n}-leading`],
   letterSpacing: (n) => [`--tracking-${n}`, `--text-${n}--letter-spacing`, `--letter-spacing-${n}`, `--ls-${n}`, `--type-${n}-tracking`, `--${n}-letter-spacing`, `--${n}-tracking`],
@@ -154,7 +154,7 @@ function px(v, sizePx, bareIsEm) {
   if (!m) return null;
   const n = parseFloat(m[1]);
   if (m[2] === "px") return n;
-  /* a line height's percentage scales the size, as em does (160%: lyrablake.com and others); a font
+  /* a line height's percentage scales the size, as em does (160%); a font
      size's percentage is of its parent, which DESIGN.md can't say, so it is not compared */
   if (m[2] === "%") return !bareIsEm || sizePx == null ? null : (n / 100) * sizePx;
   if (m[2] === "rem") return n * 16;
@@ -183,17 +183,17 @@ export function designDrift(designSrc, tokensCss) {
       const prop = tokenOf(live, section, n, entry);
       if (!prop) { drift.push(`${section}.${n} has no ${tokenNames(section, n).join(" or ")} in tokens.css`); continue; }
       const css = resolve(live, live.get(prop));
-      /* 0 and 0px are one length (the design.md linter rejects a unitless 0: paravelle.com) */
+      /* 0 and 0px are one length (the design.md linter rejects a unitless 0) */
       const same = normValue(css) === normValue(entry.value) || (px(css) != null && px(css) === px(entry.value) && /\d/.test(String(entry.value)));
       if (!same) drift.push(`${section}.${n} is ${entry.value}, ${prop} is ${css}`);
     }
   }
   /* the site's weights and family stacks, for a level with no token of its own */
   const weights = [...new Set([...live].filter(([k]) => /^--(font-)?weight-/.test(k)).map(([, v]) => px(resolve(live, v))).filter((w) => w != null))];
-  /* a family stack is a --font-* token whose value is not a number or a length: advisorevolved.com's
-     --font-scale-responsive: 0.15vw was the only "stack", and a fleet site's
-     --font-primary-line-height: 120% was one too. *-font-family tokens are NOT read: on a Squarespace
-     port they are the theme's stacks, not what renders (electriccollab.com's Vogue failed against them) */
+  /* a family stack is a --font-* token whose value is not a number or a length: a
+     --font-scale-responsive: 0.15vw once read as the only "stack", and a
+     --font-primary-line-height: 120% as another. *-font-family tokens are NOT read: on a Squarespace
+     port they are the theme's stacks, not what renders */
   const families = [...live].filter(([k, v]) => k.startsWith("--font-") && !/^--font-(size|weight|feature|variation|style|scale)/.test(k) && !/^-?[\d.]+[a-z%]*$/i.test(resolve(live, v).trim())).map(([k, v]) => [k, firstFamily(live, v)]);
   const type = design.get("typography") instanceof Map ? design.get("typography") : new Map();
   for (const [n, level] of type) {
