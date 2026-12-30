@@ -462,6 +462,9 @@ async function isFromBlinkForms(raw, signatureHeader, secret) {
 - **"Where do my submissions go?"** Every one is kept in the site console for 90 days (**Forms → the
   form → Entries**), emailed as the form's notifications say, and sent to each integration it has. Read
   the form's definition and tell them exactly who gets each email and where each integration sends.
+- **"Can I get them all in a spreadsheet?"** Yes, where the form's **Entries** page has **Export CSV**: up to
+  5,000 of the newest, spam included and marked. It's rolling out, so a site without the button yet gets it
+  with an editor update. The file holds visitors' personal details: never commit it to the site's repo.
 - **"I'm not getting the emails."** Open a recent entry's Delivery card. *Not configured* means form
   email isn't switched on for the site yet: ask the BlinkPages team. *Sent* means it left: check the
   address in `to` (or `config/email.yml`) and the spam folder. *Not sent — its condition didn't match*
