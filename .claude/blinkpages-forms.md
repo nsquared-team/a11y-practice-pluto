@@ -35,8 +35,10 @@ BlinkForm. Don't ask which kind they want. Just build it, using the recipe below
   should run on each submission is a **custom-code handler** on the BlinkForm
   ([below](#2-the-crm-needs-code-a-login-a-field-mapping--a-custom-code-handler)), never a route of its own.
 - **An existing form that posts to `/api/contact` or `/api/newsletter`** becomes a BlinkForm by adding
-  `src/forms/contact.json` (or `newsletter.json`). Its markup keeps working as it is
-  ([The definition](#the-definition--srcformsslugjson)).
+  `src/forms/contact.json` (or `newsletter.json`) ([The definition](#the-definition--srcformsslugjson)).
+  Its address and field names keep working, but its `<form>` tag must also name the form:
+  `data-blink-form="contact"` (or `"newsletter"`). Add it in the same change
+  ([why](#every-form-tag-names-its-form)).
 
 **Keep the vendor's form** when the owner is clearly talking about one:
 
@@ -292,6 +294,25 @@ one form both send it. An input whose name matches no field is still recorded, u
 page sent" on the entry, and still reaches webhooks; it is never in `{all_fields}`. Give it a field if
 the owner should see it in their email.
 
+#### Every `<form>` tag names its form
+
+**Put `data-blink-form="<slug>"` on the `<form>` tag of every BlinkForm, also when a script sends it.**
+BlinkPages finds the pages a form is on by reading the `<form>` tags of the built site. It doesn't count on
+finding an address inside a script. A tag with neither this attribute nor `action="/api/forms/<slug>"`
+still sends, so nothing looks wrong on the page, but:
+- the site console lists the form as **"Not on a page"** while its submissions arrive;
+- a draft doesn't tell the person testing it that it sends for real.
+
+The same goes for a form component: it takes the slug as a prop and writes it on the tag
+(`data-blink-form={slug}`).
+
+**Before you add it to a form that already works**, search the site's scripts for `data-blink-form`. A
+script that sends every `form[data-blink-form]`, like the one above, would send this form a second time. Then
+remove the form's own script, or leave the form out of the shared one.
+
+**Check it before you hand over the draft:** after `npm run build`, `grep -rl 'data-blink-form="<slug>"' dist`
+must list the page the form is on.
+
 ## Sending each submission somewhere else
 
 There are two ways. **Use the first one if the destination supports it.**
@@ -469,6 +490,12 @@ async function isFromBlinkForms(raw, signatureHeader, secret) {
   email isn't switched on for the site yet: ask the BlinkPages team. *Sent* means it left: check the
   address in `to` (or `config/email.yml`) and the spam folder. *Not sent — its condition didn't match*
   means the email's condition excluded that submission.
+- **"Why does it say 'Not on a page'?"** No `<form>` tag on the published site names the form. If it is on a
+  page, its tag is missing `data-blink-form="<slug>"`: add it
+  ([Every `<form>` tag names its form](#every-form-tag-names-its-form)). Submissions were never affected. If it
+  really is on no page, the settings file is a leftover. It still accepts posts, so ask the owner whether to
+  delete it. A checkout or a button that posts from a script, with no `<form>` of its own, reads this way too,
+  and that is fine.
 - **"The form isn't working."** Read the form's warnings in the console: each names a part of the file
   that was dropped (an invalid address, a condition naming a missing field, an integration turned off).
   Fix the file in a draft. Never work around it with a hand-written route.
